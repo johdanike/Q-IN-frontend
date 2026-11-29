@@ -65,6 +65,17 @@ export function QueueDetailPage() {
 
   const queue = queues.find((item) => item.id === queueId)
 
+  const handleQueueToggle = async () => {
+    if (!queue) return
+    const succeeded = await toggleQueue(queue.id)
+    notify(
+      succeeded
+        ? `${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`
+        : `Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`,
+      succeeded ? 'success' : 'error',
+    )
+  }
+
   const generateQrCode = useCallback(async (code: string) => {
     const url = await QRCode.toDataURL(joinUrl(code), {
       width: 320,
@@ -211,10 +222,7 @@ export function QueueDetailPage() {
                   variant="outline"
                   size="sm"
                   leftIcon={queue.isOpen ? <IconPause className="h-4 w-4" /> : <IconPlay className="h-4 w-4" />}
-                  onClick={() => {
-                    toggleQueue(queue.id)
-                    notify(queue.isOpen ? 'Queue closed' : 'Queue opened', 'info')
-                  }}
+                  onClick={() => void handleQueueToggle()}
                 >
                   {queue.isOpen ? 'Close queue' : 'Open queue'}
                 </Button>
@@ -420,10 +428,7 @@ export function QueueDetailPage() {
                     <Button
                       className="w-full"
                       variant={queue.isOpen ? 'danger' : 'success'}
-                      onClick={() => {
-                        toggleQueue(queue.id)
-                        notify(queue.isOpen ? 'Queue closed' : 'Queue opened', 'info')
-                      }}
+                      onClick={() => void handleQueueToggle()}
                     >
                       {queue.isOpen ? 'Close queue' : 'Reopen queue'}
                     </Button>

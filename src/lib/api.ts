@@ -26,7 +26,9 @@ function requestKey(method: string, path: string, params?: Record<string, string
 }
 
 export interface Tokens {
+  /** May be empty when only a refresh token is stored. */
   accessToken: string
+  /** May be empty when only an access token is stored. */
   refreshToken: string
   userId: string
 }
@@ -48,9 +50,11 @@ export class ApiError extends Error {
 }
 
 export function loadTokens(): Tokens | null {
-  const accessToken = tokenStorage.getAccess()
-  const refreshToken = tokenStorage.getRefresh()
-  if (!accessToken || !refreshToken) return null
+  const accessToken = tokenStorage.getAccess() ?? ''
+  const refreshToken = tokenStorage.getRefresh() ?? ''
+  // An access token alone is enough to authenticate a request; a refresh
+  // token alone is enough to recover via the single refresh retry in request().
+  if (!accessToken && !refreshToken) return null
   return { accessToken, refreshToken, userId: tokenStorage.getUserId() ?? '' }
 }
 
@@ -145,7 +149,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   const promise = (async () => {
     try {
-      const { data } = await requestOnce<T>(path, options, tokens?.accessToken ?? null)
+      const { data } = await requestOnce<T>(path, options, tokens?.accessToken || null)
       return data
     } finally {
       inflight.delete(key)
@@ -277,7 +281,7 @@ export async function uploadProfilePicture(userId: string, dataUrl: string): Pro
   try {
     const response = await fetch(`${API_BASE}/api/v1/users/${userId}/profile-picture`, {
       method: 'POST',
-      headers: tokens ? { Authorization: `Bearer ${tokens.accessToken}` } : undefined,
+      headers: tokens?.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : undefined,
       body: form,
       signal: controller.signal,
     })
@@ -296,8 +300,8 @@ export async function uploadProfilePicture(userId: string, dataUrl: string): Pro
 /** Fetch user's profile picture URL from backend. */
 export async function fetchProfilePictureUrl(userId: string): Promise<string | null> {
   const tokens = loadTokens()
-  if (!tokens) return null
-  
+  if (!tokens?.accessToken) return null
+
   try {
     const response = await fetch(`${API_BASE}/api/v1/users/${userId}/profile-picture`, {
       headers: { Authorization: `Bearer ${tokens.accessToken}` },
@@ -367,7 +371,7 @@ export async function pollProfilePictureUpdates(
     if (etag) headers['If-None-Match'] = etag
     
     const tokens = loadTokens()
-    if (tokens) headers.Authorization = `Bearer ${tokens.accessToken}`
+    if (tokens?.accessToken) headers.Authorization = `Bearer ${tokens.accessToken}`
     
     try {
       const response = await fetch(`${API_BASE}/api/v1/users/${userId}/profile-picture`, { headers })
@@ -425,13 +429,20 @@ export async function fetchCohorts(): Promise<BackendCohort[]> {
 // ---------------------------------------------------------------------------
 
 export interface BackendQueue {
+  /** Canonical ID. Normalized from `queueId` when present on the wire. */
   id: string
+  queueId?: string
   name?: string
   recurring?: boolean
   queueDate?: string | null
   maxCapacity: number
+  currentOccupants?: number
+  availableSpace?: number
+  /** Canonical flags. Normalized from `full` / `open` when present on the wire. */
   isFull: boolean
   isOpen: boolean
+  full?: boolean
+  open?: boolean
   createdAt?: string
   createdDate?: string
   queueNumber?: number | null
@@ -440,6 +451,32 @@ export interface BackendQueue {
   serviceTimeMinutes?: number
   /** Grace period in minutes (new API). */
   gracePeriodMinutes?: number
+}
+
+/**
+ * The Spring DTOs serialize `isOpen`/`isFull` as `open`/`full` and use
+ * `queueId` instead of `id`. Convert every queue at the API boundary so the
+ * rest of the app only deals with canonical `BackendQueue` fields.
+ */
+export function normalizeBackendQueue(raw: unknown): BackendQueue | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Partial<BackendQueue>
+  const id = value.id ?? value.queueId
+  if (!id) return null
+  return {
+    ...value,
+    id,
+    maxCapacity: value.maxCapacity ?? 0,
+    isOpen: Boolean(value.isOpen ?? value.open),
+    isFull: Boolean(value.isFull ?? value.full),
+  }
+}
+
+function normalizeQueueList(raw: unknown): BackendQueue[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => normalizeBackendQueue(item))
+    .filter((queue): queue is BackendQueue => queue !== null)
 }
 
 export interface BackendQueueUser {
@@ -474,10 +511,17 @@ export async function fetchAllQueues(): Promise<{ queues: BackendQueue[]; messag
   const result = await request<unknown>('/api/queue/all')
   // Handle both wrapped ({ queues, ... }) and direct array responses.
   if (Array.isArray(result)) {
-    return { queues: result as BackendQueue[], message: '', numberOfQueues: result.length }
+    const queues = normalizeQueueList(result)
+    return { queues, message: '', numberOfQueues: queues.length }
   }
   if (result && typeof result === 'object' && 'queues' in result) {
-    return result as { queues: BackendQueue[]; message: string; numberOfQueues: number | null }
+    const payload = result as { queues?: unknown; message?: string; numberOfQueues?: number | null }
+    const queues = normalizeQueueList(payload.queues)
+    return {
+      queues,
+      message: payload.message ?? '',
+      numberOfQueues: payload.numberOfQueues ?? queues.length,
+    }
   }
   return { queues: [], message: '', numberOfQueues: null }
 }
@@ -486,10 +530,17 @@ export async function fetchAllQueues(): Promise<{ queues: BackendQueue[]; messag
 export async function fetchTodayQueues(): Promise<{ queues: BackendQueue[]; message: string; numberOfQueues: number | null }> {
   const result = await request<unknown>('/api/queue/today')
   if (Array.isArray(result)) {
-    return { queues: result as BackendQueue[], message: '', numberOfQueues: result.length }
+    const queues = normalizeQueueList(result)
+    return { queues, message: '', numberOfQueues: queues.length }
   }
   if (result && typeof result === 'object' && 'queues' in result) {
-    return result as { queues: BackendQueue[]; message: string; numberOfQueues: number | null }
+    const payload = result as { queues?: unknown; message?: string; numberOfQueues?: number | null }
+    const queues = normalizeQueueList(payload.queues)
+    return {
+      queues,
+      message: payload.message ?? '',
+      numberOfQueues: payload.numberOfQueues ?? queues.length,
+    }
   }
   return { queues: [], message: '', numberOfQueues: null }
 }
@@ -534,8 +585,9 @@ export interface BackendCreateQueuePayload {
   gracePeriodMinutes?: number
 }
 
-export async function createQueueOnBackend(payload: BackendCreateQueuePayload): Promise<unknown> {
-  return request('/api/queue/create', { method: 'POST', body: payload })
+export async function createQueueOnBackend(payload: BackendCreateQueuePayload): Promise<BackendQueue | null> {
+  const created = await request<unknown>('/api/queue/create', { method: 'POST', body: payload })
+  return normalizeBackendQueue(created)
 }
 
 // ---------------------------------------------------------------------------

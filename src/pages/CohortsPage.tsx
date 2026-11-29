@@ -74,10 +74,12 @@ export function CohortsPage() {
   }
 
   const setCohortActive = async (id: string, active: boolean) => {
-    if (active) await enableCohort(id)
-    else await disableCohort(id)
-    // Re-read the persisted value so the badge/toggle reflect the backend.
-    await hydrateFromBackend()
+    // The store re-reads the admin cohort list after a confirmed PATCH, so
+    // disabled cohorts stay visible and the badge reflects the backend.
+    const succeeded = active ? await enableCohort(id) : await disableCohort(id)
+    if (!succeeded) {
+      notify(`Could not ${active ? 'enable' : 'disable'} cohort`, 'error')
+    }
   }
 
   // Pre-compute unique members for the selected cohort: O(m) where m = entries in that cohort's queues
@@ -103,7 +105,8 @@ export function CohortsPage() {
       setError('Cohort name must be at least 3 characters.')
       return
     }
-    await addCohort(name.trim(), description.trim() || 'No description yet.')
+    const created = await addCohort(name.trim(), description.trim() || 'No description yet.')
+    if (!created) return
     notify('Cohort created')
     setOpen(false)
     setName('')
