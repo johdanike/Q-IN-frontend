@@ -1,3 +1,4 @@
+/// <reference types="vitest" />
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
@@ -25,6 +26,13 @@ export default defineConfig({
   preview: {
     port: 4173,
     host: '0.0.0.0',
+  },
+  test: {
+    environment: 'node',
+    // Keep tests deterministic and offline: no production API URL or browser storage.
+    env: { VITE_API_URL: 'https://api.test.invalid' },
+    setupFiles: ['./src/test/setup.ts'],
+    restoreMocks: true,
   },
   build: {
     rollupOptions: {
