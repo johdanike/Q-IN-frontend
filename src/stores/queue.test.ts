@@ -61,7 +61,7 @@ vi.mock('../api', () => ({
   },
 }))
 
-import { useQueueStore } from './queue'
+import { mapBackendUserToEntry, useQueueStore } from './queue'
 
 const TOKENS = { accessToken: 'access', refreshToken: '', userId: 'u-1' }
 
@@ -203,5 +203,27 @@ describe('queue store mutation results', () => {
       'Please sign in to update queue capacity',
     )
     expect(mocks.updateCapacity).not.toHaveBeenCalled()
+  })
+})
+
+describe('backend queue user cohort mapping', () => {
+  it('maps cohortName from current backend responses to the entry cohort', () => {
+    const entry = mapBackendUserToEntry({
+      username: 'ada',
+      numberInQueue: 1,
+      cohortName: 'Cohort 4',
+    })
+
+    expect(entry.cohort).toBe('Cohort 4')
+  })
+
+  it('falls back to the legacy cohort field from older backend responses', () => {
+    const entry = mapBackendUserToEntry({
+      username: 'grace',
+      numberInQueue: 2,
+      cohort: 'Cohort 2',
+    })
+
+    expect(entry.cohort).toBe('Cohort 2')
   })
 })

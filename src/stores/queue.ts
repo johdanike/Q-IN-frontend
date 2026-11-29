@@ -110,7 +110,7 @@ async function fetchCohortsForCurrentUser(existing: Cohort[] = []): Promise<Coho
 }
 
 /** Map backend queue user/entry to frontend entry. */
-function mapBackendUserToEntry(user: BackendQueueUser): QueueEntry {
+export function mapBackendUserToEntry(user: BackendQueueUser): QueueEntry {
   const id = user.id ?? user.username
   const avatar = user.profilePictureUrl ?? getCachedProfilePictureUrl(id) ?? undefined
   if (user.profilePictureUrl) setCachedProfilePictureUrl(id, user.profilePictureUrl)
@@ -128,7 +128,7 @@ function mapBackendUserToEntry(user: BackendQueueUser): QueueEntry {
     avatar,
     role: user.role,
     gender: user.gender ?? undefined,
-    cohort: user.cohort,
+    cohort: user.cohortName ?? user.cohort,
     whatsAppNumber: user.whatsAppNumber,
     checkedIn: Boolean(user.checkedIn),
   }

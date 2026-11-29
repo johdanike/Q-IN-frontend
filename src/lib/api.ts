@@ -490,6 +490,8 @@ export interface BackendQueueUser {
   email?: string
   role?: string
   cohort?: string
+  /** Current backend responses use `cohortName`; `cohort` is kept for older responses. */
+  cohortName?: string
   whatsAppNumber?: string
   numberInQueue: number
   inQueue?: boolean
