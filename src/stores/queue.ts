@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { ActiveTicket, Cohort, Queue, QueueEntry } from '../lib/types'
 import { loadJSON, debouncedSaveJSON } from '../lib/persist'
 import { uid, normalizeJoinCode } from '../lib/utils'
+import { useAuthStore } from './auth'
 import { useNotificationStore } from './notifications'
 import {
   ApiError,
@@ -230,13 +231,19 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       
       const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
 
-      const backendCohorts = await fetchCohorts().catch(() => [])
+      const role = useAuthStore.getState().user?.role
+      const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
+      // Admins need the full list (including disabled cohorts) to be able to re-enable them.
+      const backendCohorts: { id: string; name: string; isActive: boolean }[] = isAdmin
+        ? await cohortsApi.getAdminCohorts().catch(() => [])
+        : (await fetchCohorts().catch(() => [])).map((c) => ({ id: c.id, name: c.name, isActive: true }))
       const mappedCohorts: Cohort[] = backendCohorts.map((c) => ({
         id: c.id,
         name: c.name,
         description: '',
         memberCount: 0,
         createdAt: new Date().toISOString(),
+        isActive: c.isActive,
       }))
 
       set({ queues: mapped, cohorts: mappedCohorts.length ? mappedCohorts : get().cohorts })

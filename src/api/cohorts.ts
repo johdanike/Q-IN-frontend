@@ -11,6 +11,7 @@ export interface Cohort {
 export interface CohortResponse {
   id: string
   name: string
+  active?: boolean
 }
 
 export interface CreateCohortRequest {
@@ -21,12 +22,12 @@ export interface CreateCohortRequest {
 export const cohortsApi = {
   async getAllCohorts(): Promise<Cohort[]> {
     const response = await api.get<ApiResponse<CohortResponse[]>>(API_ENDPOINTS.cohorts.list, false)
-    return response.data.map((c) => ({ id: c.id, name: c.name, isActive: true }))
+    return response.data.map((c) => ({ id: c.id, name: c.name, isActive: c.active !== false }))
   },
 
   async createCohort(data: CreateCohortRequest): Promise<Cohort> {
     const response = await api.post<ApiResponse<CohortResponse>>(API_ENDPOINTS.cohorts.create, data)
-    return { id: response.data.id, name: response.data.name, isActive: true }
+    return { id: response.data.id, name: response.data.name, isActive: response.data.active !== false }
   },
 
   async enableCohort(id: string): Promise<void> {
@@ -44,7 +45,7 @@ export const cohortsApi = {
   // Admin-specific cohort functions
   async getAdminCohorts(): Promise<Cohort[]> {
     const response = await api.get<ApiResponse<CohortResponse[]>>(API_ENDPOINTS.cohorts.adminList)
-    return response.data.map((c) => ({ id: c.id, name: c.name, isActive: true }))
+    return response.data.map((c) => ({ id: c.id, name: c.name, isActive: c.active !== false }))
   },
 
   async getAdminCohortUsers(id: string): Promise<any[]> {

@@ -73,6 +73,13 @@ export function CohortsPage() {
     setMembersOpen(true)
   }
 
+  const setCohortActive = async (id: string, active: boolean) => {
+    if (active) await enableCohort(id)
+    else await disableCohort(id)
+    // Re-read the persisted value so the badge/toggle reflect the backend.
+    await hydrateFromBackend()
+  }
+
   // Pre-compute unique members for the selected cohort: O(m) where m = entries in that cohort's queues
   const selectedMembers = useMemo(() => {
     if (!selectedCohort) return []
@@ -199,7 +206,7 @@ export function CohortsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => void disableCohort(cohort.id)}
+                          onClick={() => void setCohortActive(cohort.id, false)}
                           title={`Disable ${cohort.name}`}
                         >
                           <IconAlert className="h-4 w-4" />
@@ -208,7 +215,7 @@ export function CohortsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => void enableCohort(cohort.id)}
+                          onClick={() => void setCohortActive(cohort.id, true)}
                           title={`Enable ${cohort.name}`}
                         >
                           <IconActivity className="h-4 w-4" />

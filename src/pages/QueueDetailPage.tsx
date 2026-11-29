@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { PageHeader } from '../components/PageHeader'
@@ -59,9 +59,69 @@ export function QueueDetailPage() {
   const [gateCode, setGateCode] = useState('')
   const [gateError, setGateError] = useState<string | null>(null)
   const [gateBusy, setGateBusy] = useState(false)
+  const [qrError, setQrError] = useState<string | null>(null)
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const expiresInRef = useRef(0)
 
   const queue = queues.find((item) => item.id === queueId)
+
+  const generateQrCode = useCallback(async (code: string) => {
+    const url = await QRCode.toDataURL(joinUrl(code), {
+      width: 320,
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+    setQrDataUrl(url)
+  }, [])
+
+  // Returns the fetched code so callers can regenerate the QR immediately.
+  const refreshTotpCode = useCallback(async (): Promise<string | null> => {
+    if (!queueId) return null
+    try {
+      const data = await fetchTotpCode(queueId)
+      setTotpCode(data.code)
+      setExpiresIn(data.expiresIn)
+      expiresInRef.current = data.expiresIn
+      setQrError(null)
+      return data.code
+    } catch (error) {
+      console.error('Failed to fetch TOTP code:', error)
+      setTotpCode('')
+      setQrDataUrl(null)
+      setExpiresIn(0)
+      expiresInRef.current = 0
+      setQrError('Could not load the entry code. Please try again.')
+      return null
+    }
+  }, [queueId])
+
+  const refreshQr = useCallback(async () => {
+    const code = await refreshTotpCode()
+    if (code) await generateQrCode(code)
+  }, [refreshTotpCode, generateQrCode])
+
+  // Countdown and auto-refresh: every refresh regenerates the QR from the new code.
+  useEffect(() => {
+    if (!showQr) return
+    const interval = setInterval(() => {
+      const next = Math.max(0, expiresInRef.current - 1)
+      expiresInRef.current = next
+      setExpiresIn(next)
+      if (next === 0) void refreshQr()
+    }, 1000)
+    countdownRef.current = interval
+    return () => {
+      clearInterval(interval)
+      countdownRef.current = null
+    }
+  }, [showQr, refreshQr])
+
+  // Initial fetch when QR modal opens — use the returned code, not stale state.
+  const openQr = async () => {
+    setQrError(null)
+    setShowQr(true)
+    await refreshQr()
+  }
 
   if (!queue) {
     return (
@@ -102,48 +162,6 @@ export function QueueDetailPage() {
   // Only admins and people who have already joined (via code or QR) can see
   // who is on the line — members must join first.
   const canViewLine = isAdmin || isMine
-
-  // TOTP code refresh function
-  const refreshTotpCode = async () => {
-    if (!queue) return
-    try {
-      const data = await fetchTotpCode(queue.id)
-      setTotpCode(data.code)
-      setExpiresIn(data.expiresIn)
-    } catch (error) {
-      console.error('Failed to fetch TOTP code:', error)
-    }
-  }
-
-  // Countdown and auto-refresh
-  useEffect(() => {
-    if (!showQr) return
-    const interval = setInterval(() => {
-      setExpiresIn(prev => {
-        const next = prev - 1
-        if (next <= 0) {
-          refreshTotpCode()
-        }
-        return Math.max(0, next)
-      })
-    }, 1000)
-    countdownRef.current = interval
-    return () => clearInterval(interval)
-  }, [showQr])
-
-  // Initial fetch when QR modal opens
-  const openQr = async () => {
-    setShowQr(true)
-    await refreshTotpCode()
-    if (totpCode) {
-      const url = await QRCode.toDataURL(joinUrl(totpCode), {
-        width: 320,
-        margin: 1,
-        color: { dark: '#0f172a', light: '#ffffff' },
-      })
-      setQrDataUrl(url)
-    }
-  }
 
   const joinWithGateCode = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -498,14 +516,19 @@ export function QueueDetailPage() {
       >
         <div className="flex flex-col items-center gap-4">
           {qrDataUrl ? (
-            <img src={qrDataUrl} alt="Queue entry QR code" className="rounded-2xl border border-slate-200 dark:border-slate-700" />
+            <img src={qrDataUrl} alt="Queue entry QR code" className="h-auto max-w-full rounded-2xl border border-slate-200 dark:border-slate-700" />
+          ) : null}
+          {qrError ? (
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-center text-[13px] font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              {qrError}
+            </p>
           ) : null}
           <div className="text-center">
             <div className="flex items-center justify-center gap-2 mb-2">
               <p className="font-mono text-xl font-bold tracking-widest text-slate-900 dark:text-white">
-                {totpCode || 'Loading...'}
+                {totpCode || 'Unavailable'}
               </p>
-              {showQr && (
+              {showQr && !qrError && (
                 <span className="flex items-center gap-1 text-[11px] font-mono text-brand-600 dark:text-brand-400">
                   <IconActivity className="h-3.5 w-3.5 animate-spin" />
                   <span>Refreshes in {expiresIn}s</span>
@@ -518,7 +541,7 @@ export function QueueDetailPage() {
             <Button variant="outline" onClick={() => navigator.clipboard.writeText(totpCode).then(() => notify('Code copied', 'success'))} disabled={!totpCode}>
               Copy code
             </Button>
-            <Button variant="outline" onClick={refreshTotpCode} disabled={!showQr}>
+            <Button variant="outline" onClick={() => void refreshQr()} disabled={!showQr}>
               <IconActivity className="h-4 w-4" />
               Refresh
             </Button>
