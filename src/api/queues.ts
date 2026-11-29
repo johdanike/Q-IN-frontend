@@ -1,5 +1,6 @@
-import { api } from './client'
+import { api, ApiError } from './client'
 import { API_ENDPOINTS } from './config'
+import { normalizeTotpCodeResponse, type TotpCodeResponse } from '../lib/totp'
 
 export interface CreateQueueRequest {
   maxCapacity: number
@@ -60,13 +61,17 @@ export const queuesApi = {
   },
 
   async enterQueue(userId: string, code: string, queueId?: string): Promise<void> {
+    const id = userId?.trim()
+    if (!id) throw new ApiError('Your account could not be identified. Please sign in again.', 401)
     const params = new URLSearchParams({ code })
     if (queueId) params.set('queueId', queueId)
-    return api.post<void>(`${API_ENDPOINTS.queues.enter(userId)}?${params.toString()}`)
+    return api.post<void>(`${API_ENDPOINTS.queues.enter(id)}?${params.toString()}`)
   },
 
   async exitQueue(userId: string): Promise<void> {
-    return api.delete<void>(API_ENDPOINTS.queues.exit(userId))
+    const id = userId?.trim()
+    if (!id) throw new ApiError('Your account could not be identified. Please sign in again.', 401)
+    return api.delete<void>(API_ENDPOINTS.queues.exit(id))
   },
 
   async closeQueue(queueId: string): Promise<void> {
@@ -81,8 +86,9 @@ export const queuesApi = {
     return api.delete<void>(API_ENDPOINTS.queues.delete(queueId))
   },
 
-  async getTotpCode(queueId: string): Promise<{ code: string; expiresIn: number }> {
-    return api.get<{ code: string; expiresIn: number }>(API_ENDPOINTS.queues.totpCode(queueId))
+  async getTotpCode(queueId: string): Promise<TotpCodeResponse> {
+    const payload = await api.get<unknown>(API_ENDPOINTS.queues.totpCode(queueId))
+    return normalizeTotpCodeResponse(payload)
   },
 
   async getServiceTimerStatus(userId: string): Promise<any> {

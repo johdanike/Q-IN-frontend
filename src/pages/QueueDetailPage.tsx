@@ -62,6 +62,7 @@ export function QueueDetailPage() {
   const [qrError, setQrError] = useState<string | null>(null)
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const expiresInRef = useRef(0)
+  const totpRefreshInFlightRef = useRef(false)
 
   const queue = queues.find((item) => item.id === queueId)
 
@@ -87,7 +88,8 @@ export function QueueDetailPage() {
 
   // Returns the fetched code so callers can regenerate the QR immediately.
   const refreshTotpCode = useCallback(async (): Promise<string | null> => {
-    if (!queueId) return null
+    if (!queueId || totpRefreshInFlightRef.current) return null
+    totpRefreshInFlightRef.current = true
     try {
       const data = await fetchTotpCode(queueId)
       setTotpCode(data.code)
@@ -99,10 +101,13 @@ export function QueueDetailPage() {
       console.error('Failed to fetch TOTP code:', error)
       setTotpCode('')
       setQrDataUrl(null)
-      setExpiresIn(0)
-      expiresInRef.current = 0
+      // Retry on a short delay instead of every second while the backend is waking.
+      setExpiresIn(5)
+      expiresInRef.current = 5
       setQrError('Could not load the entry code. Please try again.')
       return null
+    } finally {
+      totpRefreshInFlightRef.current = false
     }
   }, [queueId])
 

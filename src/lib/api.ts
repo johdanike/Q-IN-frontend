@@ -14,6 +14,7 @@ export const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
 import { tokenStorage } from '../auth/tokenStorage'
 import { terminateSession } from '../session/sessionTermination'
+import { normalizeTotpCodeResponse, type TotpCodeResponse } from './totp'
 
 const REQUEST_TIMEOUT_MS = 90_000
 
@@ -260,7 +261,9 @@ export async function refreshAccessToken(refreshToken: string): Promise<Tokens> 
     auth: false,
     allowRefresh: false,
   })
-  const nextUserId = current?.userId ?? data.userId
+  // An empty string means "refresh-only session"; prefer the id returned by
+  // the backend so subsequent user-scoped URLs are never built with `//`.
+  const nextUserId = current?.userId || data.userId
   tokenStorage.set(data.accessToken, data.refreshToken, nextUserId)
   return { accessToken: data.accessToken, refreshToken: data.refreshToken, userId: nextUserId }
 }
@@ -545,9 +548,16 @@ export async function fetchTodayQueues(): Promise<{ queues: BackendQueue[]; mess
   return { queues: [], message: '', numberOfQueues: null }
 }
 
+/** Never build a user-scoped URL with an empty id. */
+function requireUserId(userId: string): string {
+  const id = userId?.trim()
+  if (!id) throw new ApiError('Your account could not be identified. Please sign in again.', 401)
+  return id
+}
+
 /** Join using the current 6-digit access code (TOTP, rotates every 30s). */
 export async function enterQueue(userId: string, code: string, queueId?: string): Promise<BackendQueueEntry> {
-  return request<BackendQueueEntry>(`/api/queue/${userId}/enter`, {
+  return request<BackendQueueEntry>(`/api/queue/${requireUserId(userId)}/enter`, {
     method: 'POST',
     params: queueId ? { code, queueId } : { code },
   })
@@ -558,7 +568,7 @@ export async function closeQueue(queueId: string): Promise<void> {
 }
 
 export async function exitQueue(userId: string): Promise<void> {
-  await request(`/api/queue/${userId}/exit`, { method: 'DELETE' })
+  await request(`/api/queue/${requireUserId(userId)}/exit`, { method: 'DELETE' })
 }
 
 export async function fetchQueueUsers(queueId: string): Promise<BackendQueueUser[]> {
@@ -570,8 +580,9 @@ export async function fetchQueueStats(queueId: string): Promise<string> {
 }
 
 /** Get current TOTP code for a queue (changes every 30s). */
-export async function fetchTotpCode(queueId: string): Promise<{ code: string; expiresIn: number }> {
-  return request<{ code: string; expiresIn: number }>(`/api/queue/${queueId}/totp-code`)
+export async function fetchTotpCode(queueId: string): Promise<TotpCodeResponse> {
+  const payload = await request<unknown>(`/api/queue/${queueId}/totp-code`)
+  return normalizeTotpCodeResponse(payload)
 }
 
 export interface BackendCreateQueuePayload {

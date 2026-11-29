@@ -57,8 +57,9 @@ async function getRefreshToken(): Promise<string | null> {
   return tokenStorage.getRefresh()
 }
 
-function setTokens(accessToken: string, refreshToken: string): void {
-  tokenStorage.set(accessToken, refreshToken, tokenStorage.getUserId() ?? undefined)
+function setTokens(accessToken: string, refreshToken: string, userId?: string): void {
+  // Prefer a non-empty id from the refresh response over a possibly empty stored id.
+  tokenStorage.set(accessToken, refreshToken, userId || tokenStorage.getUserId() || undefined)
 }
 
 function clearTokens(): void {
@@ -87,7 +88,7 @@ async function refreshAccessToken(): Promise<string | null> {
     }> = await response.json()
 
     if (data.success && data.data.accessToken) {
-      setTokens(data.data.accessToken, data.data.refreshToken)
+      setTokens(data.data.accessToken, data.data.refreshToken, data.data.userId)
       return data.data.accessToken
     }
   } catch {
