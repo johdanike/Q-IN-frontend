@@ -44,8 +44,6 @@ export interface Queue {
   serviceTimeMinutes?: number
   /** Grace period in minutes (for service timer). */
   gracePeriodMinutes?: number
-  /** Short code members enter (or scan as a QR) to join. */
-  joinCode: string
   entries: QueueEntry[]
   createdAt: string
 }

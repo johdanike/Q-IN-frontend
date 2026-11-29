@@ -126,7 +126,6 @@ function mapBackendQueue(backend: BackendQueue, index = 0, users?: BackendQueueU
     avgServiceMinutes: backend.serviceTimeMinutes ?? 6,
     serviceTimeMinutes: backend.serviceTimeMinutes,
     gracePeriodMinutes: backend.gracePeriodMinutes,
-    joinCode: 'TOTP',
     createdAt: backend.createdAt ?? backend.createdDate ?? new Date().toISOString(),
     entries: (users ?? [])
       .filter((user) => user.inQueue !== false && !user.checkedIn)
@@ -358,12 +357,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       }
     }
 
-    const { queues } = get()
-    const queue = queues.find(
-      (item) => item.joinCode.toUpperCase() === normalized || item.id === normalized.toLowerCase(),
-    )
-    if (!queue) return 'invalid-code'
-    return get().joinQueue(queue.id, name, avatar)
+    // No offline/demo join: every entry must be validated by the backend.
+    set({ lastJoinError: 'Sign in to join a queue.' })
+    return 'invalid-code'
   },
 
   leaveQueue: async () => {
