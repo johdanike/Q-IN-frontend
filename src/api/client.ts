@@ -71,12 +71,13 @@ async function refreshAccessToken(): Promise<string | null> {
   if (!refreshToken) return null
 
   try {
-    const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.auth.refreshToken}`, {
+    // Backend expects the refresh token as a request parameter, not a JSON body.
+    const query = new URLSearchParams({ refreshToken }).toString()
+    const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.auth.refreshToken}?${query}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ refreshToken }),
     })
 
     const data: ApiResponse<{

@@ -78,8 +78,8 @@ export const queuesApi = {
     return api.post<void>(API_ENDPOINTS.queues.close(queueId))
   },
 
-  async updateCapacity(capacity: number): Promise<void> {
-    return api.put<void>(API_ENDPOINTS.queues.updateCapacity(capacity))
+  async updateCapacity(queueId: string, capacity: number): Promise<void> {
+    return api.put<void>(API_ENDPOINTS.queues.updateCapacity(queueId, capacity))
   },
 
   async deleteQueue(queueId: string): Promise<void> {

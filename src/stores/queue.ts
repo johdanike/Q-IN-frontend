@@ -779,17 +779,12 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
   updateQueueCapacity: async (queueId, capacity) => {
     if (!loadTokens()) {
-      useNotificationStore.getState().push('Not authenticated', 'Please sign in to update queue capacity', 'SYSTEM')
-      return
+      throw new Error('Please sign in to update queue capacity')
     }
 
-    try {
-      const { queuesApi } = await import('../api')
-      await queuesApi.updateCapacity(capacity)
-    } catch (error) {
-      useNotificationStore.getState().push('Update failed', error instanceof Error ? error.message : 'Failed to update capacity', 'SYSTEM')
-      return
-    }
+    // Let backend/network failures reach the caller so it cannot report success.
+    const { queuesApi } = await import('../api')
+    await queuesApi.updateCapacity(queueId, capacity)
 
     commitPersisted(set, (state) => ({
       ...state,
