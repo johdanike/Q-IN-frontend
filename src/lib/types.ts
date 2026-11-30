@@ -48,6 +48,9 @@ export interface Queue {
   joinCode: string
   entries: QueueEntry[]
   createdAt: string
+  /** Real-time occupancy from backend */
+  currentOccupants?: number
+  availableSpace?: number
 }
 
 export interface Cohort {

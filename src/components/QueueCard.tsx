@@ -19,7 +19,8 @@ const QueueCardComponent = ({
   userId?: string
   className?: string
 }) => {
-  const waiting = useMemo(() => queue.entries.filter((entry) => entry.status === 'WAITING').length, [queue.entries])
+  // Use real-time occupancy data from backend
+  const waitingCount = queue.currentOccupants ?? 0
   const hasServiceTimer = queue.serviceTimeMinutes && queue.serviceTimeMinutes > 0
 
   return (
@@ -52,12 +53,12 @@ const QueueCardComponent = ({
       </p>
 
       <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-        <Metric icon={<IconUsers className="h-3.5 w-3.5" />} label="Waiting" value={waiting} />
+        <Metric icon={<IconUsers className="h-3.5 w-3.5" />} label="Waiting" value={waitingCount} />
         <Metric label="Capacity" value={queue.capacity} />
         <Metric icon={<IconClock className="h-3.5 w-3.5" />} label="Avg wait" value={`${queue.avgServiceMinutes}m`} />
       </div>
 
-      <Progress value={waiting} max={queue.capacity} className="mt-3" tone={queue.isOpen ? 'brand' : 'warning'} />
+      <Progress value={waitingCount} max={queue.capacity} className="mt-3" tone={queue.isOpen ? 'brand' : 'warning'} />
 
       {joined && hasServiceTimer && userId && (
         <div className="mt-3">
