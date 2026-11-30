@@ -2,7 +2,6 @@ import { create } from 'zustand'
 import type { ActiveTicket, Cohort, Queue, QueueEntry } from '../lib/types'
 import { loadJSON, debouncedSaveJSON } from '../lib/persist'
 import { uid, normalizeJoinCode } from '../lib/utils'
-import { useAuthStore } from './auth'
 import { useNotificationStore } from './notifications'
 import {
   ApiError,
@@ -14,8 +13,6 @@ import {
   createQueueOnBackend,
   fetchCohorts,
   closeQueue as closeQueueOnBackend,
-  refreshAccessToken,
-  saveTokens,
   type BackendQueueUser,
   type BackendQueue,
   getCachedProfilePictureUrl,
@@ -84,33 +81,8 @@ function joinableQueues(queues: Queue[], date = todayISO()): Queue[] {
   return queues.filter((q) => q.isOpen && (q.queueDate ? q.queueDate === date : true))
 }
 
-/**
- * Admins read the full cohort list (including disabled cohorts) from the
- * admin endpoint; everyone else sees only active public cohorts.
- */
-async function fetchCohortsForCurrentUser(existing: Cohort[] = []): Promise<Cohort[]> {
-  const role = useAuthStore.getState().user?.role
-  const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN'
-  const backendCohorts: { id: string; name: string; isActive: boolean }[] = isAdmin
-    ? await cohortsApi.getAdminCohorts()
-    : (await fetchCohorts()).map((c) => ({ id: c.id, name: c.name, isActive: true }))
-
-  const byId = new Map(existing.map((cohort) => [cohort.id, cohort]))
-  return backendCohorts.map((c) => {
-    const previous = byId.get(c.id)
-    return {
-      id: c.id,
-      name: c.name,
-      description: previous?.description ?? '',
-      memberCount: previous?.memberCount ?? 0,
-      createdAt: previous?.createdAt ?? new Date().toISOString(),
-      isActive: c.isActive,
-    }
-  })
-}
-
 /** Map backend queue user/entry to frontend entry. */
-export function mapBackendUserToEntry(user: BackendQueueUser): QueueEntry {
+function mapBackendUserToEntry(user: BackendQueueUser): QueueEntry {
   const id = user.id ?? user.username
   const avatar = user.profilePictureUrl ?? getCachedProfilePictureUrl(id) ?? undefined
   if (user.profilePictureUrl) setCachedProfilePictureUrl(id, user.profilePictureUrl)
@@ -128,7 +100,7 @@ export function mapBackendUserToEntry(user: BackendQueueUser): QueueEntry {
     avatar,
     role: user.role,
     gender: user.gender ?? undefined,
-    cohort: user.cohortName ?? user.cohort,
+    cohort: user.cohort,
     whatsAppNumber: user.whatsAppNumber,
     checkedIn: Boolean(user.checkedIn),
   }
@@ -153,6 +125,7 @@ function mapBackendQueue(backend: BackendQueue, index = 0, users?: BackendQueueU
     avgServiceMinutes: backend.serviceTimeMinutes ?? 6,
     serviceTimeMinutes: backend.serviceTimeMinutes,
     gracePeriodMinutes: backend.gracePeriodMinutes,
+    joinCode: 'TOTP',
     createdAt: backend.createdAt ?? backend.createdDate ?? new Date().toISOString(),
     entries: (users ?? [])
       .filter((user) => user.inQueue !== false && !user.checkedIn)
@@ -171,12 +144,11 @@ interface QueueState extends PersistedData {
   callNext: (queueId: string) => void
   serveEntry: (queueId: string, entryId: string) => void
   skipEntry: (queueId: string, entryId: string) => void
-  /** Resolves true only after the backend confirms the change. */
-  toggleQueue: (queueId: string) => Promise<boolean>
-  addCohort: (name: string, description: string) => Promise<boolean>
-  enableCohort: (id: string) => Promise<boolean>
-  disableCohort: (id: string) => Promise<boolean>
-  deleteCohort: (id: string) => Promise<boolean>
+  toggleQueue: (queueId: string) => Promise<void>
+  addCohort: (name: string, description: string) => void
+  enableCohort: (id: string) => Promise<void>
+  disableCohort: (id: string) => Promise<void>
+  deleteCohort: (id: string) => Promise<void>
   addQueue: (input: {
     name: string
     cohortId?: string
@@ -189,7 +161,7 @@ interface QueueState extends PersistedData {
   }) => Promise<void>
   updateQueueCapacity: (queueId: string, capacity: number) => Promise<void>
   deleteQueue: (queueId: string) => Promise<void>
-  closeQueue: (queueId: string) => Promise<boolean>
+  closeQueue: (queueId: string) => Promise<void>
 }
 
 function persist(state: PersistedData) {
@@ -198,68 +170,6 @@ function persist(state: PersistedData) {
     queues: state.queues,
     activeTicket: state.activeTicket,
   })
-}
-
-type PersistedPatch = PersistedData & Partial<QueueState>
-
-/**
- * Re-apply queue/cohort mutations against the latest store state. Backend
- * calls can take up to 90s while AdminPage hydrates every 15s, so snapshots
- * captured before `await` must never be written back.
- */
-function commitPersisted(
-  set: (updater: (state: QueueState) => QueueState | Partial<QueueState>) => void,
-  updater: (state: QueueState) => PersistedPatch,
-) {
-  set((state) => {
-    const next = updater(state)
-    persist(next)
-    return next
-  })
-}
-
-/** Keep local entries when the backend queue list has no user details. */
-function mergeBackendQueues(backendQueues: BackendQueue[], existing: Queue[]): Queue[] {
-  const seen = new Set<string>()
-  return backendQueues
-    .filter((backend) => {
-      if (!backend.id || seen.has(backend.id)) return false
-      seen.add(backend.id)
-      return true
-    })
-    .map((backend, index) => {
-      const mapped = mapBackendQueue(backend, index)
-      const previous = existing.find((queue) => queue.id === mapped.id)
-      return previous ? { ...mapped, entries: previous.entries } : mapped
-    })
-}
-
-/**
- * Resolve a non-empty user id before building `/api/queue/{userId}/...` URLs.
- * Refresh-only sessions store an empty id, so fall back to the authenticated
- * user and then to the refresh response.
- */
-async function resolveUserId(): Promise<string> {
-  const tokens = loadTokens()
-  const storedId = tokens?.userId?.trim()
-  if (storedId) return storedId
-
-  const authenticatedId = useAuthStore.getState().user?.id?.trim()
-  if (authenticatedId) {
-    if (tokens) saveTokens({ ...tokens, userId: authenticatedId })
-    return authenticatedId
-  }
-
-  if (tokens?.refreshToken) {
-    try {
-      const refreshed = await refreshAccessToken(tokens.refreshToken)
-      return refreshed.userId?.trim() ?? ''
-    } catch {
-      return ''
-    }
-  }
-
-  return ''
 }
 
 export const useQueueStore = create<QueueState>((set, get) => ({
@@ -309,19 +219,45 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     try {
       const result = await fetchAllQueues()
       const backendQueues = result?.queues ?? (Array.isArray(result) ? result : [])
-
-      // Admins need the full list (including disabled cohorts) to be able to re-enable them.
-      const mappedCohorts = await fetchCohortsForCurrentUser(get().cohorts).catch(() => [])
-
-      commitPersisted(set, (state) => {
-        const mapped = mergeBackendQueues(backendQueues, state.queues)
-        return {
-          ...state,
-          queues: mapped,
-          cohorts: mappedCohorts.length ? mappedCohorts : state.cohorts,
-        }
+      
+      // Deduplicate by ID in case backend returns duplicates
+      const seen = new Set<string>()
+      const uniqueQueues = backendQueues.filter((q) => {
+        if (seen.has(q.id)) return false
+        seen.add(q.id)
+        return true
       })
-      console.log('[hydrateFromBackend] Synced', get().queues.length, 'queues')
+      
+      const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
+
+      // Apply local overrides for today's queues
+      const today = new Date().toISOString().slice(0, 10)
+      const overridden = mapped.map((queue) => {
+        const overrideKey = `qin:queue-override:${queue.id}`
+        try {
+          const stored = localStorage.getItem(overrideKey)
+          if (stored) {
+            const override = JSON.parse(stored)
+            if (override.date === today && override.isOpen === true) {
+              return { ...queue, isOpen: true }
+            }
+          }
+        } catch { /* ignore */ }
+        return queue
+      })
+
+      const backendCohorts = await fetchCohorts().catch(() => [])
+      const mappedCohorts: Cohort[] = backendCohorts.map((c) => ({
+        id: c.id,
+        name: c.name,
+        description: '',
+        memberCount: 0,
+        createdAt: new Date().toISOString(),
+      }))
+
+      set({ queues: overridden, cohorts: mappedCohorts.length ? mappedCohorts : get().cohorts })
+      persist({ cohorts: get().cohorts, queues: overridden, activeTicket: get().activeTicket })
+      console.log('[hydrateFromBackend] Synced', overridden.length, 'queues')
     } catch (error) {
       console.error('[hydrateFromBackend] Failed to sync queues:', error)
       // Backend unreachable — keep whatever local state exists.
@@ -336,12 +272,36 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     try {
       const result = await fetchTodayQueues()
       const backendQueues = result?.queues ?? (Array.isArray(result) ? result : [])
+      
+      // Deduplicate by ID
+      const seen = new Set<string>()
+      const uniqueQueues = backendQueues.filter((q) => {
+        if (seen.has(q.id)) return false
+        seen.add(q.id)
+        return true
+      })
+      
+      const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
 
-      commitPersisted(set, (state) => ({
-        ...state,
-        queues: mergeBackendQueues(backendQueues, state.queues),
-      }))
-      console.log('[hydrateTodayQueues] Synced', get().queues.length, "today's queues")
+      // Apply local overrides for today's queues
+      const today = new Date().toISOString().slice(0, 10)
+      const overridden = mapped.map((queue) => {
+        const overrideKey = `qin:queue-override:${queue.id}`
+        try {
+          const stored = localStorage.getItem(overrideKey)
+          if (stored) {
+            const override = JSON.parse(stored)
+            if (override.date === today && override.isOpen === true) {
+              return { ...queue, isOpen: true }
+            }
+          }
+        } catch { /* ignore */ }
+        return queue
+      })
+
+      set({ queues: overridden })
+      persist({ cohorts: get().cohorts, queues: overridden, activeTicket: get().activeTicket })
+      console.log('[hydrateTodayQueues] Synced', overridden.length, "today's queues")
     } catch (error) {
       console.error('[hydrateTodayQueues] Failed to sync today queues:', error)
     }
@@ -368,66 +328,47 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const targetQueueId = queueId ?? active[0]?.id
 
       try {
-        const userId = await resolveUserId()
-        if (!userId) {
-          set({ lastJoinError: 'Sign in to join a queue.' })
-          return 'invalid-code'
-        }
-
-        const entry = await enterQueue(userId, normalized, targetQueueId)
+        const entry = await enterQueue(tokens.userId, normalized, targetQueueId)
+        let queues = get().queues
         const resolvedQueueId = entry.queueId || targetQueueId
-        let backendQueue: BackendQueue | null = null
-        if (resolvedQueueId && !get().queues.some((item) => item.id === resolvedQueueId)) {
+        let queue = resolvedQueueId ? queues.find((item) => item.id === resolvedQueueId) : undefined
+        if (!queue) {
           try {
             const { queues: backendQueues } = await fetchAllQueues()
-            backendQueue = backendQueues.find((item) => item.id === resolvedQueueId) ?? null
+            const backend = backendQueues.find((item) => item.id === resolvedQueueId) ?? backendQueues[0]
+            if (backend) {
+              queue = mapBackendQueue(backend, backendQueues.indexOf(backend))
+            }
           } catch {
-            // Hydration is best effort; keep the locally known queue if it exists.
+            // ignore
           }
         }
-        if (get().activeTicket) return 'already-in-queue'
-
-        const queue = get().queues.find((item) => item.id === resolvedQueueId)
-          ?? (backendQueue ? mapBackendQueue(backendQueue, 0) : null)
         if (!queue) {
           set({ lastJoinError: 'That queue could not be found.' })
           return 'missing'
         }
+        if (!queues.some((q) => q.id === queue.id)) queues = [queue, ...queues]
 
         const newEntry: QueueEntry = {
-          id: `bqe_self_${userId}`,
+          id: `bqe_self_${tokens.userId}`,
           name,
           joinedAt: new Date().toISOString(),
           status: 'WAITING',
           avatar,
         }
-        let applied = false
-        let queueName = queue.name
-        commitPersisted(set, (state) => {
-          if (state.activeTicket) return state
-          applied = true
-          const currentQueue = state.queues.find((item) => item.id === queue.id) ?? queue
-          queueName = currentQueue.name
-          const queues = state.queues.some((item) => item.id === currentQueue.id)
-            ? state.queues
-            : [currentQueue, ...state.queues]
-          return {
-            ...state,
-            queues: queues.map((item) =>
-              item.id === currentQueue.id ? { ...item, entries: [...item.entries, newEntry] } : item,
-            ),
-            activeTicket: {
-              queueId: currentQueue.id,
-              entryId: newEntry.id,
-              joinedAt: newEntry.joinedAt,
-            },
-            lastJoinError: null,
-          }
-        })
-        if (!applied) return 'already-in-queue'
+        const nextQueues = queues.map((item) =>
+          item.id === queue.id ? { ...item, entries: [...item.entries, newEntry] } : item,
+        )
+        const nextTicket: ActiveTicket = {
+          queueId: queue.id,
+          entryId: newEntry.id,
+          joinedAt: newEntry.joinedAt,
+        }
+        persist({ cohorts: get().cohorts, queues: nextQueues, activeTicket: nextTicket })
+        set({ queues: nextQueues, activeTicket: nextTicket })
         useNotificationStore
           .getState()
-          .push('You joined the queue', `You are in line for ${queueName}. We'll let you know when you're close.`)
+          .push('You joined the queue', `You are in line for ${queue.name}. We'll let you know when you're close.`)
         return 'joined'
       } catch (error) {
         const message =
@@ -442,23 +383,22 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       }
     }
 
-    // No offline/demo join: every entry must be validated by the backend.
-    set({ lastJoinError: 'Sign in to join a queue.' })
-    return 'invalid-code'
+    const { queues } = get()
+    const queue = queues.find(
+      (item) => item.joinCode.toUpperCase() === normalized || item.id === normalized.toLowerCase(),
+    )
+    if (!queue) return 'invalid-code'
+    return get().joinQueue(queue.id, name, avatar)
   },
 
   leaveQueue: async () => {
-    if (!get().activeTicket) return
+    const { queues, activeTicket, cohorts } = get()
+    if (!activeTicket) return
 
     const tokens = loadTokens()
     if (tokens) {
-      const userId = await resolveUserId()
-      if (!userId) {
-        useNotificationStore.getState().push('Could not leave', 'Your account could not be identified. Please sign in again.')
-        return
-      }
       try {
-        await exitQueue(userId)
+        await exitQueue(tokens.userId)
       } catch (error) {
         if (error instanceof ApiError && error.status >= 400) {
           useNotificationStore.getState().push('Could not leave', error.message)
@@ -467,24 +407,15 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       }
     }
 
-    let left = false
-    commitPersisted(set, (state) => {
-      const ticket = state.activeTicket
-      if (!ticket) return state
-      left = true
-      return {
-        ...state,
-        queues: state.queues.map((queue) =>
-          queue.id === ticket.queueId
-            ? { ...queue, entries: queue.entries.filter((item) => item.id !== ticket.entryId) }
-            : queue,
-        ),
-        activeTicket: null,
-      }
-    })
-    if (left) {
-      useNotificationStore.getState().push('You left the queue', 'Your spot was released to the next person.')
-    }
+    const nextQueues = queues.map((queue) =>
+      queue.id === activeTicket.queueId
+        ? { ...queue, entries: queue.entries.filter((item) => item.id !== activeTicket.entryId) }
+        : queue,
+    )
+
+    persist({ cohorts, queues: nextQueues, activeTicket: null })
+    set({ queues: nextQueues, activeTicket: null })
+    useNotificationStore.getState().push('You left the queue', 'Your spot was released to the next person.')
   },
 
   callNext: (queueId) => {
@@ -550,85 +481,121 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     set({ queues: nextQueues, activeTicket: nextTicket })
   },
 
-  toggleQueue: async (queueId) => {
-    const current = get().queues.find((q) => q.id === queueId)
-    if (!current) return false
-
-    if (!loadTokens()) {
-      useNotificationStore.getState().push('Not authenticated', 'Please sign in to toggle queues', 'SYSTEM')
-      return false
-    }
+toggleQueue: async (queueId) => {
+    const { queues, cohorts, activeTicket } = get()
+    const current = queues.find((q) => q.id === queueId)
+    if (!current) return
 
     const wasOpen = current.isOpen
 
     // Closing via backend endpoint for today's instance (spec)
-    if (wasOpen) {
+    if (wasOpen && loadTokens()) {
       try {
         await closeQueueOnBackend(queueId)
       } catch (error) {
         useNotificationStore.getState().push('Close failed', error instanceof Error ? error.message : 'Failed to close queue', 'SYSTEM')
-        return false
+        return
       }
-      commitPersisted(set, (state) => ({
-        ...state,
-        queues: state.queues.map((item) => (item.id === queueId ? { ...item, isOpen: false } : item)),
-      }))
-      return true
     }
 
-    // Opening: create a new backend queue instance (which is open by default
-    // per API spec). Keep the closed instance and its local entries intact.
-    try {
-      const backend = await createQueueOnBackend({
-        queueId: uid('queue'), // Backend may ignore this and generate its own
-        maxCapacity: current.capacity,
-        name: current.name,
-        recurring: current.recurring,
-        serviceTimeMinutes: current.serviceTimeMinutes,
-        gracePeriodMinutes: current.gracePeriodMinutes,
-      })
-      if (!backend) throw new Error('Backend did not return a queue')
+    // Opening: try to reopen the SAME queue via backend (if endpoint exists)
+    if (!wasOpen && loadTokens()) {
+      const today = new Date().toISOString().slice(0, 10)
+      const isSameDay = current.queueDate === today
 
-      const created = mapBackendQueue(backend, get().queues.length)
-      commitPersisted(set, (state) => ({
-        ...state,
-        queues: state.queues.some((item) => item.id === created.id)
-          ? state.queues
-          : [...state.queues, created],
-      }))
+      if (isSameDay) {
+        // Try to reopen the same queue via PATCH (if backend supports it)
+        try {
+          const { api } = await import('../api/client')
+          const response = await api.patch<{ isOpen: boolean }>(`/api/queue/${queueId}`, { isOpen: true })
+          if (response && typeof response.isOpen === 'boolean') {
+            // Backend supports reopen - update local state with backend response
+            const nextQueues = queues.map((item) =>
+              item.id === queueId ? { ...item, isOpen: true } : item,
+            )
+            persist({ cohorts, queues: nextQueues, activeTicket })
+            set({ queues: nextQueues })
+            useNotificationStore.getState().push('Queue opened', `${current.name} is now accepting people.`, 'SYSTEM')
+            return
+          }
+        } catch {
+          // Backend doesn't support reopen endpoint - fall through to local override
+        }
 
-      // Backend /all returns both today's closed instance and the new open
-      // instance, so make the state authoritative immediately after opening.
-      await get().hydrateFromBackend()
-      return true
-    } catch (error) {
-      useNotificationStore.getState().push('Open failed', error instanceof Error ? error.message : 'Failed to open queue', 'SYSTEM')
-      return false
+        // Store local override for today's queue
+        const overrideKey = `qin:queue-override:${queueId}`
+        try {
+          localStorage.setItem(overrideKey, JSON.stringify({ isOpen: true, date: new Date().toISOString().slice(0, 10) }))
+        } catch { /* ignore */ }
+
+        // Apply local toggle
+        const nextQueues = queues.map((item) =>
+          item.id === queueId ? { ...item, isOpen: true } : item,
+        )
+        persist({ cohorts, queues: nextQueues, activeTicket })
+        set({ queues: nextQueues })
+        useNotificationStore.getState().push(
+          'Queue opened (local)',
+          `${current.name} is now accepting people. This change is local and will persist for today.`,
+          'SYSTEM',
+        )
+        return
+      } else {
+        // Different day or no date - create new queue instance (recurring behavior)
+        try {
+          const backend = await createQueueOnBackend({
+            queueId: uid('queue'),
+            maxCapacity: current.capacity,
+            name: current.name,
+            recurring: current.recurring,
+            serviceTimeMinutes: current.serviceTimeMinutes,
+            gracePeriodMinutes: current.gracePeriodMinutes,
+          }) as any
+          if (backend && backend.id) {
+            const created = mapBackendQueue(backend as BackendQueue, queues.length)
+            const nextQueues = queues.map((item) => item.id === queueId ? created : item)
+            persist({ cohorts, queues: nextQueues, activeTicket })
+            set({ queues: nextQueues })
+            useNotificationStore.getState().push('Queue opened', `${created.name} is now accepting people.`, 'SYSTEM')
+            return
+          }
+        } catch (error) {
+          useNotificationStore.getState().push('Open failed', error instanceof Error ? error.message : 'Failed to open queue', 'SYSTEM')
+          return
+        }
+      }
+    }
+
+    // No auth - cannot toggle
+    if (!loadTokens()) {
+      useNotificationStore.getState().push('Not authenticated', 'Please sign in to toggle queues', 'SYSTEM')
+      return
     }
   },
 
   closeQueue: async (queueId) => {
+    const { queues, cohorts, activeTicket } = get()
     if (!loadTokens()) {
       useNotificationStore.getState().push('Not authenticated', 'Please sign in to close queues', 'SYSTEM')
-      return false
+      return
     }
     try {
       await closeQueueOnBackend(queueId)
     } catch (error) {
       useNotificationStore.getState().push('Close failed', error instanceof Error ? error.message : 'Failed to close queue', 'SYSTEM')
-      return false
+      return
     }
-    commitPersisted(set, (state) => ({
-      ...state,
-      queues: state.queues.map((item) => (item.id === queueId ? { ...item, isOpen: false } : item)),
-    }))
-    return true
+    const nextQueues = queues.map((item) => (item.id === queueId ? { ...item, isOpen: false } : item))
+    persist({ cohorts, queues: nextQueues, activeTicket })
+    set({ queues: nextQueues })
   },
 
-  addCohort: async (name, description) => {
+addCohort: async (name, description) => {
+    const { cohorts, queues, activeTicket } = get()
+
     if (!loadTokens()) {
       useNotificationStore.getState().push('Not authenticated', 'Please sign in to create cohorts', 'SYSTEM')
-      return false
+      return
     }
 
     try {
@@ -639,101 +606,85 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         description,
         memberCount: 0,
         createdAt: new Date().toISOString(),
-        isActive: backendCohort.isActive,
+        isActive: true,
       }
-      commitPersisted(set, (state) => ({
-        ...state,
-        cohorts: state.cohorts.some((cohort) => cohort.id === newCohort.id)
-          ? state.cohorts
-          : [newCohort, ...state.cohorts],
-      }))
+      const nextCohorts: Cohort[] = [newCohort, ...cohorts]
+      persist({ cohorts: nextCohorts, queues, activeTicket })
+      set({ cohorts: nextCohorts })
       useNotificationStore.getState().push('Cohort created', `${newCohort.name} created successfully.`, 'SYSTEM')
-      return true
     } catch (error) {
       useNotificationStore.getState().push('Creation failed', error instanceof Error ? error.message : 'Failed to create cohort', 'SYSTEM')
-      return false
     }
   },
 
   disableCohort: async (id: string) => {
-    const current = get().cohorts.find((c) => c.id === id)
-    if (!current || !current.isActive) return false
+    const { cohorts, queues, activeTicket } = get()
+    const current = cohorts.find((c) => c.id === id)
+    if (!current || !current.isActive) return
 
     if (!loadTokens()) {
       useNotificationStore.getState().push('Not authenticated', 'Please sign in to disable cohorts', 'SYSTEM')
-      return false
+      return
     }
 
     try {
       await cohortsApi.disableCohort(id)
     } catch (error) {
       useNotificationStore.getState().push('Disable failed', error instanceof Error ? error.message : 'Failed to disable cohort', 'SYSTEM')
-      return false
+      return
     }
 
-    commitPersisted(set, (state) => ({
-      ...state,
-      cohorts: state.cohorts.map((c) => (c.id === id ? { ...c, isActive: false } : c)),
-    }))
-    // Re-read the admin list so disabled cohorts stay visible with backend state.
-    const syncedCohorts = await fetchCohortsForCurrentUser(get().cohorts).catch(() => [])
-    if (syncedCohorts.length) {
-      commitPersisted(set, (state) => ({ ...state, cohorts: syncedCohorts }))
-    }
+    const nextCohorts = cohorts.map((c) => (c.id === id ? { ...c, isActive: false } : c))
+    persist({ cohorts: nextCohorts, queues, activeTicket })
+    set({ cohorts: nextCohorts })
     useNotificationStore.getState().push('Cohort disabled', `${current.name} is now inactive.`)
-    return true
   },
 
   enableCohort: async (id: string) => {
-    const current = get().cohorts.find((c) => c.id === id)
-    if (!current || current.isActive) return false
+    const { cohorts, queues, activeTicket } = get()
+    const current = cohorts.find((c) => c.id === id)
+    if (!current || current.isActive) return
 
     if (!loadTokens()) {
       useNotificationStore.getState().push('Not authenticated', 'Please sign in to enable cohorts', 'SYSTEM')
-      return false
+      return
     }
 
     try {
       await cohortsApi.enableCohort(id)
     } catch (error) {
       useNotificationStore.getState().push('Enable failed', error instanceof Error ? error.message : 'Failed to enable cohort', 'SYSTEM')
-      return false
+      return
     }
 
-    commitPersisted(set, (state) => ({
-      ...state,
-      cohorts: state.cohorts.map((c) => (c.id === id ? { ...c, isActive: true } : c)),
-    }))
-    const syncedCohorts = await fetchCohortsForCurrentUser(get().cohorts).catch(() => [])
-    if (syncedCohorts.length) {
-      commitPersisted(set, (state) => ({ ...state, cohorts: syncedCohorts }))
-    }
+    const nextCohorts = cohorts.map((c) => (c.id === id ? { ...c, isActive: true } : c))
+    persist({ cohorts: nextCohorts, queues, activeTicket })
+    set({ cohorts: nextCohorts })
     useNotificationStore.getState().push('Cohort enabled', `${current.name} is now active.`)
-    return true
   },
 
   deleteCohort: async (id: string) => {
-    const current = get().cohorts.find((c) => c.id === id)
-    if (!current) return false
+    const { cohorts, queues, activeTicket } = get()
+    const current = cohorts.find((c) => c.id === id)
+    if (!current) return
 
     if (loadTokens()) {
       try {
         await cohortsApi.deleteCohort(id)
       } catch (error) {
         useNotificationStore.getState().push('Could not delete cohort', error instanceof Error ? error.message : 'Backend unreachable.')
-        return false
+        return
       }
     }
 
-    commitPersisted(set, (state) => ({
-      ...state,
-      cohorts: state.cohorts.filter((c) => c.id !== id),
-    }))
+    const nextCohorts = cohorts.filter((c) => c.id !== id)
+    persist({ cohorts: nextCohorts, queues, activeTicket })
+    set({ cohorts: nextCohorts })
     useNotificationStore.getState().push('Cohort deleted', `${current.name} was removed.`)
-    return true
   },
 
   addQueue: async (input) => {
+    const { cohorts, queues, activeTicket } = get()
     let created: Queue | null = null
 
     if (!loadTokens()) {
@@ -749,9 +700,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         recurring: input.recurring,
         serviceTimeMinutes: input.serviceTimeMinutes,
         gracePeriodMinutes: input.gracePeriodMinutes,
-      })
-      if (backend) {
-        created = mapBackendQueue(backend, get().queues.length)
+      }) as any
+      if (backend && backend.id) {
+        created = mapBackendQueue(backend as BackendQueue, queues.length)
       }
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400) {
@@ -767,33 +718,37 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       return
     }
 
-    const newQueue = created
-    commitPersisted(set, (state) => ({
-      ...state,
-      queues: state.queues.some((item) => item.id === newQueue.id)
-        ? state.queues
-        : [newQueue, ...state.queues],
-    }))
+    const nextQueues: Queue[] = [created, ...queues]
+    persist({ cohorts: cohorts, queues: nextQueues, activeTicket })
+    set({ queues: nextQueues })
     useNotificationStore.getState().push('Queue created', `${created.name} is now available.`)
   },
 
   updateQueueCapacity: async (queueId, capacity) => {
+    const { queues, cohorts, activeTicket } = get()
+
     if (!loadTokens()) {
-      throw new Error('Please sign in to update queue capacity')
+      useNotificationStore.getState().push('Not authenticated', 'Please sign in to update queue capacity', 'SYSTEM')
+      return
     }
 
-    // Let backend/network failures reach the caller so it cannot report success.
-    const { queuesApi } = await import('../api')
-    await queuesApi.updateCapacity(queueId, capacity)
+    try {
+      const { queuesApi } = await import('../api')
+      await queuesApi.updateCapacity(capacity)
+    } catch (error) {
+      useNotificationStore.getState().push('Update failed', error instanceof Error ? error.message : 'Failed to update capacity', 'SYSTEM')
+      return
+    }
 
-    commitPersisted(set, (state) => ({
-      ...state,
-      queues: state.queues.map((item) => (item.id === queueId ? { ...item, capacity } : item)),
-    }))
+    const nextQueues = queues.map((item) => (item.id === queueId ? { ...item, capacity } : item))
+    persist({ cohorts, queues: nextQueues, activeTicket })
+    set({ queues: nextQueues })
   },
 
   deleteQueue: async (queueId) => {
-    const queueName = get().queues.find((q) => q.id === queueId)?.name ?? 'Queue'
+    const { queues, cohorts, activeTicket } = get()
+    const queue = queues.find((q) => q.id === queueId)
+    const queueName = queue?.name ?? 'Queue'
 
     if (loadTokens()) {
       try {
@@ -811,11 +766,10 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       throw new Error('Not authenticated')
     }
 
-    commitPersisted(set, (state) => ({
-      ...state,
-      queues: state.queues.filter((item) => item.id !== queueId),
-      activeTicket: state.activeTicket?.queueId === queueId ? null : state.activeTicket,
-    }))
+    const nextQueues = queues.filter((item) => item.id !== queueId)
+    const nextTicket = activeTicket?.queueId === queueId ? null : activeTicket
+    persist({ cohorts, queues: nextQueues, activeTicket: nextTicket })
+    set({ queues: nextQueues, activeTicket: nextTicket })
   },
 }))
 
