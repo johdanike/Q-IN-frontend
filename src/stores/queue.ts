@@ -488,86 +488,36 @@ toggleQueue: async (queueId) => {
 
     const wasOpen = current.isOpen
 
-    // Closing via backend endpoint for today's instance (spec)
-    if (wasOpen && loadTokens()) {
-      try {
-        await closeQueueOnBackend(queueId)
-      } catch (error) {
-        useNotificationStore.getState().push('Close failed', error instanceof Error ? error.message : 'Failed to close queue', 'SYSTEM')
-        return
-      }
-    }
-
-    // Opening: try to reopen the SAME queue via backend (if endpoint exists)
-    if (!wasOpen && loadTokens()) {
-      const today = new Date().toISOString().slice(0, 10)
-      const isSameDay = current.queueDate === today
-
-      if (isSameDay) {
-        // Try to reopen the same queue via dedicated reopen endpoint
-        try {
-          const { api } = await import('../api/client')
-          await api.post<void>(`/api/queue/${queueId}/reopen`)
-          // Backend supports reopen - update local state
-          const nextQueues = queues.map((item) =>
-            item.id === queueId ? { ...item, isOpen: true } : item,
-          )
-          persist({ cohorts, queues: nextQueues, activeTicket })
-          set({ queues: nextQueues })
-          useNotificationStore.getState().push('Queue opened', `${current.name} is now accepting people.`, 'SYSTEM')
-          return
-        } catch {
-          // Backend doesn't support reopen endpoint - fall through to local override
-        }
-
-        // Store local override for today's queue
-        const overrideKey = `qin:queue-override:${queueId}`
-        try {
-          localStorage.setItem(overrideKey, JSON.stringify({ isOpen: true, date: new Date().toISOString().slice(0, 10) }))
-        } catch { /* ignore */ }
-
-        // Apply local toggle
-        const nextQueues = queues.map((item) =>
-          item.id === queueId ? { ...item, isOpen: true } : item,
-        )
-        persist({ cohorts, queues: nextQueues, activeTicket })
-        set({ queues: nextQueues })
-        useNotificationStore.getState().push(
-          'Queue opened (local)',
-          `${current.name} is now accepting people. This change is local and will persist for today.`,
-          'SYSTEM',
-        )
-        return
-      } else {
-        // Different day or no date - create new queue instance (recurring behavior)
-        try {
-          const backend = await createQueueOnBackend({
-            queueId: uid('queue'),
-            maxCapacity: current.capacity,
-            name: current.name,
-            recurring: current.recurring,
-            serviceTimeMinutes: current.serviceTimeMinutes,
-            gracePeriodMinutes: current.gracePeriodMinutes,
-          }) as any
-          if (backend && backend.id) {
-            const created = mapBackendQueue(backend as BackendQueue, queues.length)
-            const nextQueues = queues.map((item) => item.id === queueId ? created : item)
-            persist({ cohorts, queues: nextQueues, activeTicket })
-            set({ queues: nextQueues })
-            useNotificationStore.getState().push('Queue opened', `${created.name} is now accepting people.`, 'SYSTEM')
-            return
-          }
-        } catch (error) {
-          useNotificationStore.getState().push('Open failed', error instanceof Error ? error.message : 'Failed to open queue', 'SYSTEM')
-          return
-        }
-      }
-    }
-
-    // No auth - cannot toggle
     if (!loadTokens()) {
       useNotificationStore.getState().push('Not authenticated', 'Please sign in to toggle queues', 'SYSTEM')
       return
+    }
+
+    try {
+      const { api } = await import('../api/client')
+      // Unified endpoint: PATCH /api/queue/{queueId} with { isOpen: boolean }
+      await api.patch<void>(`/api/queue/${queueId}`, { isOpen: !wasOpen })
+      
+      // Update local state with new status
+      const nextQueues = queues.map((item) =>
+        item.id === queueId ? { ...item, isOpen: !wasOpen } : item,
+      )
+      persist({ cohorts, queues: nextQueues, activeTicket })
+      set({ queues: nextQueues })
+      
+      const action = !wasOpen ? 'opened' : 'closed'
+      useNotificationStore.getState().push(
+        `Queue ${action}`,
+        `${current.name} is now ${action}.`,
+        'SYSTEM'
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : `Failed to ${wasOpen ? 'close' : 'open'} queue`
+      useNotificationStore.getState().push(
+        `${wasOpen ? 'Close' : 'Open'} failed`,
+        message,
+        'SYSTEM'
+      )
     }
   },
 
