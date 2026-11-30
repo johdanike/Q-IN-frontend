@@ -18,4 +18,12 @@ export const adminApi = {
   async login(credentials: AdminLoginRequest): Promise<AdminLoginResponse> {
     return api.post<AdminLoginResponse>(API_ENDPOINTS.admin.login, credentials, false)
   },
+
+  async activateUser(userId: string): Promise<void> {
+    await api.patch<void>(API_ENDPOINTS.admin.activateUser(userId))
+  },
+
+  async suspendUser(userId: string): Promise<void> {
+    await api.patch<void>(API_ENDPOINTS.admin.suspendUser(userId))
+  },
 }
