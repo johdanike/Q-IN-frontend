@@ -230,6 +230,22 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       
       const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
 
+      // Apply local overrides for today's queues
+      const today = new Date().toISOString().slice(0, 10)
+      const overridden = mapped.map((queue) => {
+        const overrideKey = `qin:queue-override:${queue.id}`
+        try {
+          const stored = localStorage.getItem(overrideKey)
+          if (stored) {
+            const override = JSON.parse(stored)
+            if (override.date === today && override.isOpen === true) {
+              return { ...queue, isOpen: true }
+            }
+          }
+        } catch { /* ignore */ }
+        return queue
+      })
+
       const backendCohorts = await fetchCohorts().catch(() => [])
       const mappedCohorts: Cohort[] = backendCohorts.map((c) => ({
         id: c.id,
@@ -239,9 +255,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         createdAt: new Date().toISOString(),
       }))
 
-      set({ queues: mapped, cohorts: mappedCohorts.length ? mappedCohorts : get().cohorts })
-      persist({ cohorts: get().cohorts, queues: mapped, activeTicket: get().activeTicket })
-      console.log('[hydrateFromBackend] Synced', mapped.length, 'queues')
+      set({ queues: overridden, cohorts: mappedCohorts.length ? mappedCohorts : get().cohorts })
+      persist({ cohorts: get().cohorts, queues: overridden, activeTicket: get().activeTicket })
+      console.log('[hydrateFromBackend] Synced', overridden.length, 'queues')
     } catch (error) {
       console.error('[hydrateFromBackend] Failed to sync queues:', error)
       // Backend unreachable — keep whatever local state exists.
@@ -267,9 +283,25 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       
       const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
 
-      set({ queues: mapped })
-      persist({ cohorts: get().cohorts, queues: mapped, activeTicket: get().activeTicket })
-      console.log('[hydrateTodayQueues] Synced', mapped.length, "today's queues")
+      // Apply local overrides for today's queues
+      const today = new Date().toISOString().slice(0, 10)
+      const overridden = mapped.map((queue) => {
+        const overrideKey = `qin:queue-override:${queue.id}`
+        try {
+          const stored = localStorage.getItem(overrideKey)
+          if (stored) {
+            const override = JSON.parse(stored)
+            if (override.date === today && override.isOpen === true) {
+              return { ...queue, isOpen: true }
+            }
+          }
+        } catch { /* ignore */ }
+        return queue
+      })
+
+      set({ queues: overridden })
+      persist({ cohorts: get().cohorts, queues: overridden, activeTicket: get().activeTicket })
+      console.log('[hydrateTodayQueues] Synced', overridden.length, "today's queues")
     } catch (error) {
       console.error('[hydrateTodayQueues] Failed to sync today queues:', error)
     }
@@ -466,29 +498,71 @@ toggleQueue: async (queueId) => {
       }
     }
 
-    // Opening: create a new backend queue instance (which is open by default per API spec)
+    // Opening: try to reopen the SAME queue via backend (if endpoint exists)
     if (!wasOpen && loadTokens()) {
-      try {
-        const backend = await createQueueOnBackend({
-          queueId: uid('queue'), // Backend may ignore this and generate its own
-          maxCapacity: current.capacity,
-          name: current.name,
-          recurring: current.recurring,
-          serviceTimeMinutes: current.serviceTimeMinutes,
-          gracePeriodMinutes: current.gracePeriodMinutes,
-        }) as any
-        if (backend && backend.id) {
-          // Replace the old queue with the new open one from backend
-          const created = mapBackendQueue(backend as BackendQueue, queues.length)
-          const nextQueues = queues.map((item) => item.id === queueId ? created : item)
-          persist({ cohorts, queues: nextQueues, activeTicket })
-          set({ queues: nextQueues })
-          useNotificationStore.getState().push('Queue opened', `${created.name} is now accepting people.`, 'SYSTEM')
+      const today = new Date().toISOString().slice(0, 10)
+      const isSameDay = current.queueDate === today
+
+      if (isSameDay) {
+        // Try to reopen the same queue via PATCH (if backend supports it)
+        try {
+          const { api } = await import('../api/client')
+          const response = await api.patch<{ isOpen: boolean }>(`/api/queue/${queueId}`, { isOpen: true })
+          if (response && typeof response.isOpen === 'boolean') {
+            // Backend supports reopen - update local state with backend response
+            const nextQueues = queues.map((item) =>
+              item.id === queueId ? { ...item, isOpen: true } : item,
+            )
+            persist({ cohorts, queues: nextQueues, activeTicket })
+            set({ queues: nextQueues })
+            useNotificationStore.getState().push('Queue opened', `${current.name} is now accepting people.`, 'SYSTEM')
+            return
+          }
+        } catch {
+          // Backend doesn't support reopen endpoint - fall through to local override
+        }
+
+        // Store local override for today's queue
+        const overrideKey = `qin:queue-override:${queueId}`
+        try {
+          localStorage.setItem(overrideKey, JSON.stringify({ isOpen: true, date: new Date().toISOString().slice(0, 10) }))
+        } catch { /* ignore */ }
+
+        // Apply local toggle
+        const nextQueues = queues.map((item) =>
+          item.id === queueId ? { ...item, isOpen: true } : item,
+        )
+        persist({ cohorts, queues: nextQueues, activeTicket })
+        set({ queues: nextQueues })
+        useNotificationStore.getState().push(
+          'Queue opened (local)',
+          `${current.name} is now accepting people. This change is local and will persist for today.`,
+          'SYSTEM',
+        )
+        return
+      } else {
+        // Different day or no date - create new queue instance (recurring behavior)
+        try {
+          const backend = await createQueueOnBackend({
+            queueId: uid('queue'),
+            maxCapacity: current.capacity,
+            name: current.name,
+            recurring: current.recurring,
+            serviceTimeMinutes: current.serviceTimeMinutes,
+            gracePeriodMinutes: current.gracePeriodMinutes,
+          }) as any
+          if (backend && backend.id) {
+            const created = mapBackendQueue(backend as BackendQueue, queues.length)
+            const nextQueues = queues.map((item) => item.id === queueId ? created : item)
+            persist({ cohorts, queues: nextQueues, activeTicket })
+            set({ queues: nextQueues })
+            useNotificationStore.getState().push('Queue opened', `${created.name} is now accepting people.`, 'SYSTEM')
+            return
+          }
+        } catch (error) {
+          useNotificationStore.getState().push('Open failed', error instanceof Error ? error.message : 'Failed to open queue', 'SYSTEM')
           return
         }
-      } catch (error) {
-        useNotificationStore.getState().push('Open failed', error instanceof Error ? error.message : 'Failed to open queue', 'SYSTEM')
-        return
       }
     }
 
