@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { queueWebSocket, type QueueStatusEvent } from '../realtime/queueWebSocket'
+import { queueWebSocket, type QueueStatusEvent, type QueueEntryEvent } from '../realtime/queueWebSocket'
 import { useQueueStore } from '../stores/queue'
 
 export function useQueueStatusSync(): void {
@@ -8,20 +8,16 @@ export function useQueueStatusSync(): void {
   const lastSyncRef = useRef<number>(0)
 
   useEffect(() => {
-    const tokens = useQueueStore.getState()
-    // We need access to tokens - check if authenticated
     const tokens = JSON.parse(localStorage.getItem('qin:tokens') || '{}')
     const userId = tokens?.userId
     if (!userId) return
 
-    const handleStatusChange = (event: any) => {
-      // Debounce rapid status changes
+    const handleSync = () => {
+      // Debounce rapid changes
       const now = Date.now()
       if (now - lastSyncRef.current < 1000) return
       lastSyncRef.current = now
 
-      console.log('[QueueStatus] Status changed:', event)
-      // Trigger hydration to sync queue state
       if (typeof hydrateFromBackend === 'function') {
         hydrateFromBackend()
       }
@@ -30,8 +26,19 @@ export function useQueueStatusSync(): void {
       }
     }
 
+    const handleStatusChange = (event: any) => {
+      console.log('[QueueStatus] Status changed:', event)
+      handleSync()
+    }
+
+    const handleEntryChange = (event: QueueEntryEvent) => {
+      console.log('[QueueEntry] Entry changed:', event)
+      handleSync()
+    }
+
     queueWebSocket.connect(userId, {
       onQueueStatusChange: handleStatusChange,
+      onQueueEntryChange: handleEntryChange,
     })
 
     return () => {
