@@ -96,6 +96,17 @@ export function AdminPage() {
       .finally(() => setWebhooksLoading(false))
   }, [])
 
+  useEffect(() => {
+    if (!isSuperAdmin) return
+    let cancelled = false
+    superAdminApi.getAdmins()
+      .then(data => {
+        if (!cancelled) setAdmins(data)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [isSuperAdmin])
+
   const waiting = queues.reduce(
     (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
     0,

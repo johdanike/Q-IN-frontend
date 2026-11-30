@@ -10,6 +10,7 @@ interface NotificationState {
   markRead: (id: string) => void
   markAllRead: () => void
   remove: (id: string) => void
+  clear: () => void
   push: (title: string, message: string, type?: AppNotification['type']) => void
 }
 
@@ -35,6 +36,12 @@ export const useNotificationStore = create<NotificationState>((set) => ({
       const items = state.items.filter((item) => item.id !== id)
       debouncedSaveJSON(KEY, items)
       return { items }
+    }),
+
+  clear: () =>
+    set(() => {
+      debouncedSaveJSON(KEY, [])
+      return { items: [] }
     }),
 
   push: (title, message, type = 'QUEUE') =>
