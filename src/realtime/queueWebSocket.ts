@@ -35,12 +35,22 @@ export type QueueNotificationEvent = {
   timestamp: number
 }
 
-export type WebSocketEvent = ServiceTimerEvent | QueuePositionEvent | QueueNotificationEvent
+// Queue status change event (open/close)
+export type QueueStatusEvent = {
+  event: 'QUEUE_STATUS_CHANGED'
+  queueId: string
+  queueName: string
+  isOpen: boolean
+  timestamp: number
+}
+
+export type WebSocketEvent = ServiceTimerEvent | QueuePositionEvent | QueueNotificationEvent | QueueStatusEvent
 
 export interface WebSocketCallbacks {
   onServiceTimerEvent?: (event: ServiceTimerEvent) => void
   onPositionUpdate?: (event: QueuePositionEvent) => void
   onNotification?: (event: QueueNotificationEvent) => void
+  onQueueStatusChange?: (event: QueueStatusEvent) => void
   onConnected?: () => void
   onDisconnected?: () => void
   onError?: (error: Error) => void
@@ -124,6 +134,16 @@ class QueueWebSocket {
       }
     })
     this.subscriptions.set('notifications', notificationSub)
+
+    const statusSub = this.client.subscribe(`/user/${this.userId}/queue/status`, (msg: IMessage) => {
+      try {
+        const payload = JSON.parse(msg.body) as QueueStatusEvent
+        this.callbacks.onQueueStatusChange?.(payload)
+      } catch (e) {
+        console.error('[WS] Failed to parse status message:', e)
+      }
+    })
+    this.subscriptions.set('status', statusSub)
   }
 
   private attemptReconnect(): void {

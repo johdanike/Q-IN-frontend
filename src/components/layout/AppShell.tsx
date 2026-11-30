@@ -3,12 +3,15 @@ import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { useQueueStore } from '../../stores/queue'
+import { useQueueStatusSync } from '../../hooks/useQueueStatusSync'
 
 export function AppShell() {
   const location = useLocation()
   const isAdmin = location.pathname.startsWith('/app/admin') || 
                   location.pathname.startsWith('/app/cohorts') || 
                   location.pathname.startsWith('/app/super-admin')
+
+  useQueueStatusSync()
 
   useEffect(() => {
     const hydrate = () => void useQueueStore.getState()[isAdmin ? 'hydrateFromBackend' : 'hydrateTodayQueues']()

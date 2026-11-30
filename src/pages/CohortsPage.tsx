@@ -76,8 +76,13 @@ export function CohortsPage() {
   const setCohortActive = async (id: string, active: boolean) => {
     // The store re-reads the admin cohort list after a confirmed PATCH, so
     // disabled cohorts stay visible and the badge reflects the backend.
-    const succeeded = active ? await enableCohort(id) : await disableCohort(id)
-    if (!succeeded) {
+    try {
+      if (active) {
+        await enableCohort(id)
+      } else {
+        await disableCohort(id)
+      }
+    } catch {
       notify(`Could not ${active ? 'enable' : 'disable'} cohort`, 'error')
     }
   }
@@ -105,8 +110,7 @@ export function CohortsPage() {
       setError('Cohort name must be at least 3 characters.')
       return
     }
-    const created = await addCohort(name.trim(), description.trim() || 'No description yet.')
-    if (!created) return
+    await addCohort(name.trim(), description.trim() || 'No description yet.')
     notify('Cohort created')
     setOpen(false)
     setName('')
