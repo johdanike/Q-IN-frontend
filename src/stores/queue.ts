@@ -513,7 +513,11 @@ toggleQueue: async (queueId) => {
         'SYSTEM'
       )
     } catch (error) {
-      const message = error instanceof Error ? error.message : `Failed to ${wasOpen ? 'close' : 'open'} queue`
+      // Extract actual backend error message
+      let message = `Failed to ${wasOpen ? 'close' : 'open'} queue`
+      if (error && typeof error === 'object' && 'message' in error) {
+        message = (error as Error).message
+      }
       useNotificationStore.getState().push(
         `${wasOpen ? 'Close' : 'Open'} failed`,
         message,
