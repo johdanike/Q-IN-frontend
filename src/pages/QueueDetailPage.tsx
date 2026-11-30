@@ -180,6 +180,9 @@ export function QueueDetailPage() {
   const eta = waitMinutes(position, queue.avgServiceMinutes)
   const hasServiceTimer = queue.serviceTimeMinutes && queue.serviceTimeMinutes > 0
 
+  // Use real-time occupancy data from backend
+  const waitingCount = queue.currentOccupants ?? 0
+
   // Only admins and people who have already joined (via code or QR) can see
   // who is on the line — members must join first.
   const canViewLine = isAdmin || isMine
@@ -259,18 +262,18 @@ export function QueueDetailPage() {
       {canViewLine ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatBox label="In line" value={waiting.length} icon={<IconUsers className="h-4 w-4" />} />
+            <StatBox label="In line" value={waitingCount} icon={<IconUsers className="h-4 w-4" />} />
             <StatBox label="Capacity" value={queue.capacity} icon={<IconQueue className="h-4 w-4" />} />
             <StatBox label="Avg service" value={`${queue.avgServiceMinutes} min`} icon={<IconClock className="h-4 w-4" />} />
             <StatBox
               label={isMine ? 'Your wait' : 'Longest wait'}
-              value={isMine ? formatWait(eta) : formatWait(waitMinutes(waiting.length, queue.avgServiceMinutes))}
+              value={isMine ? formatWait(eta) : formatWait(waitMinutes(waitingCount, queue.avgServiceMinutes))}
               icon={<IconCheckCircle className="h-4 w-4" />}
               highlight={isMine}
             />
           </div>
 
-          {isMine && hasServiceTimer && (
+{isMine && hasServiceTimer && (
             <Card className="border-brand-200 bg-linear-to-r from-brand-50 to-violet-50 p-5 dark:border-brand-500/25 dark:from-brand-500/10 dark:to-violet-500/10">
               <ServiceTimerDisplay userId={user?.id ?? ''} queueId={queue.id} />
             </Card>
@@ -291,10 +294,10 @@ export function QueueDetailPage() {
                   <div className="mb-1.5 flex justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     <span>Progress</span>
                     <span>
-                      {position} of {waiting.length}
+                      {position} of {waitingCount}
                     </span>
                   </div>
-                  <Progress value={Math.max(1, waiting.length - position + 1)} max={Math.max(1, waiting.length)} />
+                  <Progress value={Math.max(1, waitingCount - position + 1)} max={Math.max(1, waitingCount)} />
                 </div>
               </div>
             </Card>
@@ -304,7 +307,7 @@ export function QueueDetailPage() {
             <Card className="lg:col-span-2">
               <CardHeader
                 title="Live line"
-                description={`${waiting.length} waiting · updates as people are served`}
+                description={`${waitingCount} waiting · updates as people are served`}
                 action={
                   isAdmin ? (
                     <Button
@@ -314,7 +317,7 @@ export function QueueDetailPage() {
                         callNext(queue.id)
                         notify(waiting[0] ? `${waiting[0].name} was called.` : 'No one is waiting.', waiting[0] ? 'success' : 'info')
                       }}
-                      disabled={!waiting.length}
+                      disabled={waitingCount === 0}
                     >
                       Call next
                     </Button>
@@ -323,7 +326,7 @@ export function QueueDetailPage() {
               />
 
               <div className="mt-4">
-                {waiting.length === 0 ? (
+                {waitingCount === 0 ? (
                   <div className="px-5 pb-5">
                     <EmptyState
                       icon={<IconCheckCircle className="h-5 w-5" />}
