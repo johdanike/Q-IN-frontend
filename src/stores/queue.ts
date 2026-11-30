@@ -231,7 +231,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       
       const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
 
-      // Apply local overrides for today's queues
+      // Apply local overrides for today's queues (both open and close)
       const today = new Date().toISOString().slice(0, 10)
       const overridden = mapped.map((queue) => {
         const overrideKey = `qin:queue-override:${queue.id}`
@@ -239,8 +239,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           const stored = localStorage.getItem(overrideKey)
           if (stored) {
             const override = JSON.parse(stored)
-            if (override.date === today && override.isOpen === true) {
-              return { ...queue, isOpen: true }
+            if (override.date === today && typeof override.isOpen === 'boolean') {
+              return { ...queue, isOpen: override.isOpen }
             }
           }
         } catch { /* ignore */ }
@@ -292,8 +292,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           const stored = localStorage.getItem(overrideKey)
           if (stored) {
             const override = JSON.parse(stored)
-            if (override.date === today && override.isOpen === true) {
-              return { ...queue, isOpen: true }
+            if (override.date === today && typeof override.isOpen === 'boolean') {
+              return { ...queue, isOpen: override.isOpen }
             }
           }
         } catch { /* ignore */ }
@@ -498,6 +498,10 @@ toggleQueue: async (queueId) => {
       const { api } = await import('../api/client')
       // Unified endpoint: PATCH /api/queue/{queueId} with { isOpen: boolean }
       await api.patch<void>(`/api/queue/${queueId}`, { isOpen: !wasOpen })
+      
+      // Clear local override since backend is now source of truth
+      const overrideKey = `qin:queue-override:${queueId}`
+      try { localStorage.removeItem(overrideKey) } catch { /* ignore */ }
       
       // Update local state with new status
       const nextQueues = queues.map((item) =>
