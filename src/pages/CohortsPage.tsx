@@ -73,6 +73,15 @@ export function CohortsPage() {
     setMembersOpen(true)
   }
 
+  const setCohortActive = async (id: string, active: boolean) => {
+    // The store re-reads the admin cohort list after a confirmed PATCH, so
+    // disabled cohorts stay visible and the badge reflects the backend.
+    const succeeded = active ? await enableCohort(id) : await disableCohort(id)
+    if (!succeeded) {
+      notify(`Could not ${active ? 'enable' : 'disable'} cohort`, 'error')
+    }
+  }
+
   // Pre-compute unique members for the selected cohort: O(m) where m = entries in that cohort's queues
   const selectedMembers = useMemo(() => {
     if (!selectedCohort) return []
@@ -96,7 +105,8 @@ export function CohortsPage() {
       setError('Cohort name must be at least 3 characters.')
       return
     }
-    await addCohort(name.trim(), description.trim() || 'No description yet.')
+    const created = await addCohort(name.trim(), description.trim() || 'No description yet.')
+    if (!created) return
     notify('Cohort created')
     setOpen(false)
     setName('')
@@ -199,7 +209,7 @@ export function CohortsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => void disableCohort(cohort.id)}
+                          onClick={() => void setCohortActive(cohort.id, false)}
                           title={`Disable ${cohort.name}`}
                         >
                           <IconAlert className="h-4 w-4" />
@@ -208,7 +218,7 @@ export function CohortsPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => void enableCohort(cohort.id)}
+                          onClick={() => void setCohortActive(cohort.id, true)}
                           title={`Enable ${cohort.name}`}
                         >
                           <IconActivity className="h-4 w-4" />

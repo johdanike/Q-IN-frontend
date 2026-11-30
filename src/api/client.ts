@@ -57,8 +57,9 @@ async function getRefreshToken(): Promise<string | null> {
   return tokenStorage.getRefresh()
 }
 
-function setTokens(accessToken: string, refreshToken: string): void {
-  tokenStorage.set(accessToken, refreshToken, tokenStorage.getUserId() ?? undefined)
+function setTokens(accessToken: string, refreshToken: string, userId?: string): void {
+  // Prefer a non-empty id from the refresh response over a possibly empty stored id.
+  tokenStorage.set(accessToken, refreshToken, userId || tokenStorage.getUserId() || undefined)
 }
 
 function clearTokens(): void {
@@ -70,12 +71,13 @@ async function refreshAccessToken(): Promise<string | null> {
   if (!refreshToken) return null
 
   try {
-    const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.auth.refreshToken}`, {
+    // Backend expects the refresh token as a request parameter, not a JSON body.
+    const query = new URLSearchParams({ refreshToken }).toString()
+    const response = await fetch(`${API_BASE_URL}${API_ENDPOINTS.auth.refreshToken}?${query}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ refreshToken }),
     })
 
     const data: ApiResponse<{
@@ -87,7 +89,7 @@ async function refreshAccessToken(): Promise<string | null> {
     }> = await response.json()
 
     if (data.success && data.data.accessToken) {
-      setTokens(data.data.accessToken, data.data.refreshToken)
+      setTokens(data.data.accessToken, data.data.refreshToken, data.data.userId)
       return data.data.accessToken
     }
   } catch {

@@ -190,6 +190,16 @@ export function AdminPage() {
     setDeleteQueueId(null)
   }
 
+  const handleQueueToggle = async (queue: { id: string; name: string; isOpen: boolean }) => {
+    const succeeded = queue.isOpen ? await closeQueue(queue.id) : await toggleQueue(queue.id)
+    notify(
+      succeeded
+        ? `${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`
+        : `Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`,
+      succeeded ? 'success' : 'error',
+    )
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -306,11 +316,7 @@ export function AdminPage() {
                               size="sm"
                               variant="outline"
                               leftIcon={queue.isOpen ? <IconPause className="h-3.5 w-3.5" /> : <IconPlay className="h-3.5 w-3.5" />}
-                              onClick={() => {
-                                if (queue.isOpen) void closeQueue(queue.id)
-                                else void toggleQueue(queue.id)
-                                notify(queue.isOpen ? `${queue.name} closed` : `${queue.name} opened`, 'info')
-                              }}
+                              onClick={() => void handleQueueToggle(queue)}
                             >
                               {queue.isOpen ? 'Close' : 'Open'}
                             </Button>
