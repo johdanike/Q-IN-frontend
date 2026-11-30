@@ -646,7 +646,7 @@ addCohort: async (name, description) => {
   },
 
   updateQueueCapacity: async (queueId, capacity) => {
-    const { queues, cohorts, activeTicket } = get()
+    const { queues, cohorts } = get()
 
     if (!loadTokens()) {
       useNotificationStore.getState().push('Not authenticated', 'Please sign in to update queue capacity', 'SYSTEM')
@@ -655,14 +655,14 @@ addCohort: async (name, description) => {
 
     try {
       const { queuesApi } = await import('../api')
-      await queuesApi.updateCapacity(capacity)
+      await queuesApi.updateCapacity(queueId, capacity)
     } catch (error) {
       useNotificationStore.getState().push('Update failed', error instanceof Error ? error.message : 'Failed to update capacity', 'SYSTEM')
       return
     }
 
     const nextQueues = queues.map((item) => (item.id === queueId ? { ...item, capacity } : item))
-    persist({ cohorts, queues: nextQueues, activeTicket })
+    persist({ cohorts, queues: nextQueues, activeTicket: get().activeTicket })
     set({ queues: nextQueues })
   },
 

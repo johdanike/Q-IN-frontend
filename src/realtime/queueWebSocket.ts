@@ -27,6 +27,15 @@ export type QueuePositionEvent = {
   timestamp: number
 }
 
+export type QueueEntryEvent = {
+  event: 'ENTRY_ADDED' | 'ENTRY_REMOVED' | 'ENTRY_UPDATED'
+  queueId: string
+  entryId: string
+  entry: any
+  waitingCount: number
+  timestamp: number
+}
+
 export type QueueNotificationEvent = {
   event: 'QUEUE_NOTIFICATION'
   queueId: string
@@ -35,12 +44,23 @@ export type QueueNotificationEvent = {
   timestamp: number
 }
 
-export type WebSocketEvent = ServiceTimerEvent | QueuePositionEvent | QueueNotificationEvent
+// Queue status change event (open/close)
+export type QueueStatusEvent = {
+  event: 'QUEUE_STATUS_CHANGED'
+  queueId: string
+  queueName: string
+  isOpen: boolean
+  timestamp: number
+}
+
+export type WebSocketEvent = ServiceTimerEvent | QueuePositionEvent | QueueNotificationEvent | QueueStatusEvent
 
 export interface WebSocketCallbacks {
   onServiceTimerEvent?: (event: ServiceTimerEvent) => void
   onPositionUpdate?: (event: QueuePositionEvent) => void
   onNotification?: (event: QueueNotificationEvent) => void
+  onQueueStatusChange?: (event: QueueStatusEvent) => void
+  onQueueEntryChange?: (event: QueueEntryEvent) => void
   onConnected?: () => void
   onDisconnected?: () => void
   onError?: (error: Error) => void
@@ -124,6 +144,26 @@ class QueueWebSocket {
       }
     })
     this.subscriptions.set('notifications', notificationSub)
+
+    const statusSub = this.client.subscribe(`/user/${this.userId}/queue/status`, (msg: IMessage) => {
+      try {
+        const payload = JSON.parse(msg.body) as QueueStatusEvent
+        this.callbacks.onQueueStatusChange?.(payload)
+      } catch (e) {
+        console.error('[WS] Failed to parse status message:', e)
+      }
+    })
+    this.subscriptions.set('status', statusSub)
+
+    const entrySub = this.client.subscribe(`/user/${this.userId}/queue/entries`, (msg: IMessage) => {
+      try {
+        const payload = JSON.parse(msg.body) as QueueEntryEvent
+        this.callbacks.onQueueEntryChange?.(payload)
+      } catch (e) {
+        console.error('[WS] Failed to parse entry message:', e)
+      }
+    })
+    this.subscriptions.set('entries', entrySub)
   }
 
   private attemptReconnect(): void {

@@ -29,7 +29,7 @@ import {
   IconUsers,
   IconWebhook,
 } from '../components/icons'
-import type { AdminRecord, Role, WebhookRecord } from '../lib/types'
+import type { AdminRecord, Role, WebhookRecord, Queue } from '../lib/types'
 import { cn, formatDate, timeAgo } from '../lib/utils'
 import { useAuthStore } from '../stores/auth'
 import { useQueueStore } from '../stores/queue'
@@ -201,14 +201,17 @@ export function AdminPage() {
     setDeleteQueueId(null)
   }
 
-  const handleQueueToggle = async (queue: { id: string; name: string; isOpen: boolean }) => {
-    const succeeded = queue.isOpen ? await closeQueue(queue.id) : await toggleQueue(queue.id)
-    notify(
-      succeeded
-        ? `${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`
-        : `Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`,
-      succeeded ? 'success' : 'error',
-    )
+  const handleQueueToggle = async (queue: Queue) => {
+    try {
+      if (queue.isOpen) {
+        await closeQueue(queue.id)
+      } else {
+        await toggleQueue(queue.id)
+      }
+      notify(`${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`, 'success')
+    } catch {
+      notify(`Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`, 'error')
+    }
   }
 
   return (

@@ -68,13 +68,18 @@ export function QueueDetailPage() {
 
   const handleQueueToggle = async () => {
     if (!queue) return
-    const succeeded = await toggleQueue(queue.id)
-    notify(
-      succeeded
-        ? `${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`
-        : `Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`,
-      succeeded ? 'success' : 'error',
-    )
+    try {
+      await toggleQueue(queue.id)
+      notify(
+        `${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`,
+        'success'
+      )
+    } catch {
+      notify(
+        `Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`,
+        'error'
+      )
+    }
   }
 
   const generateQrCode = useCallback(async (code: string) => {
