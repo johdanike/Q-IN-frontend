@@ -504,20 +504,18 @@ toggleQueue: async (queueId) => {
       const isSameDay = current.queueDate === today
 
       if (isSameDay) {
-        // Try to reopen the same queue via PATCH (if backend supports it)
+        // Try to reopen the same queue via dedicated reopen endpoint
         try {
           const { api } = await import('../api/client')
-          const response = await api.patch<{ isOpen: boolean }>(`/api/queue/${queueId}`, { isOpen: true })
-          if (response && typeof response.isOpen === 'boolean') {
-            // Backend supports reopen - update local state with backend response
-            const nextQueues = queues.map((item) =>
-              item.id === queueId ? { ...item, isOpen: true } : item,
-            )
-            persist({ cohorts, queues: nextQueues, activeTicket })
-            set({ queues: nextQueues })
-            useNotificationStore.getState().push('Queue opened', `${current.name} is now accepting people.`, 'SYSTEM')
-            return
-          }
+          await api.post<void>(`/api/queue/${queueId}/reopen`)
+          // Backend supports reopen - update local state
+          const nextQueues = queues.map((item) =>
+            item.id === queueId ? { ...item, isOpen: true } : item,
+          )
+          persist({ cohorts, queues: nextQueues, activeTicket })
+          set({ queues: nextQueues })
+          useNotificationStore.getState().push('Queue opened', `${current.name} is now accepting people.`, 'SYSTEM')
+          return
         } catch {
           // Backend doesn't support reopen endpoint - fall through to local override
         }
