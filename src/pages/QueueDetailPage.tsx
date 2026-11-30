@@ -34,7 +34,8 @@ import {
 } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
 import { ServiceTimerDisplay } from '../components/queue/ServiceTimerDisplay'
-import { fetchTotpCode } from '../lib/api'
+import { fetchTotpCode, fetchQueueUsers } from '../lib/api'
+import type { QueueEntry } from '../lib/types'
 
 export function QueueDetailPage() {
   const { queueId } = useParams<{ queueId: string }>()
@@ -65,6 +66,25 @@ export function QueueDetailPage() {
   const totpRefreshInFlightRef = useRef(false)
 
   const queue = queues.find((item) => item.id === queueId)
+
+  const [entries, setEntries] = useState<QueueEntry[]>([])
+
+  useEffect(() => {
+    if (!queueId) return
+    fetchQueueUsers(queueId)
+      .then((users) => {
+        const mapped: QueueEntry[] = users.map((u) => ({
+          id: u.id ?? `user-${u.numberInQueue}`,
+          name: u.username ?? u.firstName ?? u.lastName ?? 'Unknown',
+          joinedAt: new Date().toISOString(), // Backend doesn't provide join time
+          status: u.inQueue === false ? 'SKIPPED' : (u.checkedIn ? 'SERVED' : 'WAITING'),
+          avatar: u.profilePictureUrl ?? undefined,
+          numberInQueue: u.numberInQueue,
+        }))
+        setEntries(mapped)
+      })
+      .catch(console.error)
+  }, [queueId])
 
   const handleQueueToggle = async () => {
     if (!queue) return
@@ -172,8 +192,10 @@ export function QueueDetailPage() {
   }
 
   const cohort = cohorts.find((item) => item.id === queue.cohortId)
-  const waiting = queue.entries.filter((entry) => entry.status === 'WAITING')
-  const history = queue.entries.filter((entry) => entry.status !== 'WAITING')
+  // Use fetched entries for real-time queue line display
+  const allEntries = entries.length > 0 ? entries : queue.entries
+  const waiting = allEntries.filter((entry) => entry.status === 'WAITING')
+  const history = allEntries.filter((entry) => entry.status !== 'WAITING')
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
   const isMine = activeTicket?.queueId === queue.id
   const position = activeTicket && isMine ? positionOf(queue, activeTicket.entryId) : 0
