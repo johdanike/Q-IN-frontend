@@ -231,22 +231,6 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       
       const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
 
-      // Apply local overrides for today's queues
-      const today = new Date().toISOString().slice(0, 10)
-      const overridden = mapped.map((queue) => {
-        const overrideKey = `qin:queue-override:${queue.id}`
-        try {
-          const stored = localStorage.getItem(overrideKey)
-          if (stored) {
-            const override = JSON.parse(stored)
-            if (override.date === today && override.isOpen === true) {
-              return { ...queue, isOpen: true }
-            }
-          }
-        } catch { /* ignore */ }
-        return queue
-      })
-
       const backendCohorts = await fetchCohorts().catch(() => [])
       const mappedCohorts: Cohort[] = backendCohorts.map((c) => ({
         id: c.id,
@@ -256,9 +240,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         createdAt: new Date().toISOString(),
       }))
 
-      set({ queues: overridden, cohorts: mappedCohorts.length ? mappedCohorts : get().cohorts })
-      persist({ cohorts: get().cohorts, queues: overridden, activeTicket: get().activeTicket })
-      console.log('[hydrateFromBackend] Synced', overridden.length, 'queues')
+      set({ queues: mapped, cohorts: mappedCohorts.length ? mappedCohorts : get().cohorts })
+      persist({ cohorts: get().cohorts, queues: mapped, activeTicket: get().activeTicket })
+      console.log('[hydrateFromBackend] Synced', mapped.length, 'queues')
     } catch (error) {
       console.error('[hydrateFromBackend] Failed to sync queues:', error)
       // Backend unreachable — keep whatever local state exists.
@@ -284,25 +268,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       
       const mapped = uniqueQueues.map((queue, index) => mapBackendQueue(queue, index))
 
-      // Apply local overrides for today's queues
-      const today = new Date().toISOString().slice(0, 10)
-      const overridden = mapped.map((queue) => {
-        const overrideKey = `qin:queue-override:${queue.id}`
-        try {
-          const stored = localStorage.getItem(overrideKey)
-          if (stored) {
-            const override = JSON.parse(stored)
-            if (override.date === today && override.isOpen === true) {
-              return { ...queue, isOpen: true }
-            }
-          }
-        } catch { /* ignore */ }
-        return queue
-      })
-
-      set({ queues: overridden })
-      persist({ cohorts: get().cohorts, queues: overridden, activeTicket: get().activeTicket })
-      console.log('[hydrateTodayQueues] Synced', overridden.length, "today's queues")
+      set({ queues: mapped })
+      persist({ cohorts: get().cohorts, queues: mapped, activeTicket: get().activeTicket })
+      console.log('[hydrateTodayQueues] Synced', mapped.length, "today's queues")
     } catch (error) {
       console.error('[hydrateTodayQueues] Failed to sync today queues:', error)
     }
