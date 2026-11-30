@@ -25,9 +25,22 @@ export interface CreateAdminRequest {
   whatsappNumber: string
 }
 
+export interface AdminRecord {
+  id: string
+  name: string
+  email: string
+  role: 'ADMIN' | 'SUPER_ADMIN'
+  status: 'ACTIVE' | 'SUSPENDED'
+  lastActive: string
+}
+
 export const superAdminApi = {
   async login(credentials: SuperAdminLoginRequest): Promise<SuperAdminLoginResponse> {
     return api.post<SuperAdminLoginResponse>(API_ENDPOINTS.superAdmin.login, credentials, false)
+  },
+
+  async getAdmins(): Promise<AdminRecord[]> {
+    return api.get<AdminRecord[]>(API_ENDPOINTS.superAdmin.admins)
   },
 
   async createAdmin(data: CreateAdminRequest): Promise<void> {

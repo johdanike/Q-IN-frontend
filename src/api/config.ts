@@ -60,6 +60,7 @@ export const API_ENDPOINTS = {
   superAdmin: {
     login: '/api/v1/super-admin/login',
     createAdmin: '/api/v1/super-admin/admins',
+    admins: '/api/v1/super-admin/admins',
     promoteAdmin: '/api/v1/super-admin/admins/promote',
     suspendAdmin: (id: string) => `/api/v1/super-admin/admins/${id}/suspend`,
     deleteAdmin: (id: string) => `/api/v1/super-admin/admins/${id}`,
