@@ -341,6 +341,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         useNotificationStore
           .getState()
           .push('You joined the queue', `You are in line for ${queue.name}. We'll let you know when you're close.`)
+        // Re-hydrate to sync with backend and get correct entry ID
+        get().hydrateFromBackend()
         return 'joined'
       } catch (error) {
         const message =
@@ -388,6 +390,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     persist({ cohorts, queues: nextQueues, activeTicket: null })
     set({ queues: nextQueues, activeTicket: null })
     useNotificationStore.getState().push('You left the queue', 'Your spot was released to the next person.')
+    // Re-hydrate to sync queue state
+    get().hydrateFromBackend()
   },
 
   callNext: (queueId) => {
@@ -411,6 +415,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     persist({ cohorts, queues: nextQueues, activeTicket: nextTicket })
     set({ queues: nextQueues, activeTicket: nextTicket })
     useNotificationStore.getState().push('Now serving', `${next.name} was called for ${queue.name}.`, 'QUEUE')
+    // Re-hydrate to sync with backend
+    get().hydrateFromBackend()
   },
 
   serveEntry: (queueId, entryId) => {
@@ -434,6 +440,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     persist({ cohorts, queues: nextQueues, activeTicket: nextTicket })
     set({ queues: nextQueues, activeTicket: nextTicket })
     useNotificationStore.getState().push('Now serving', `${target.name} was called for ${queue.name}.`, 'QUEUE')
+    // Re-hydrate to sync with backend
+    get().hydrateFromBackend()
   },
 
   skipEntry: (queueId, entryId) => {
@@ -450,7 +458,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     )
     const nextTicket = activeTicket?.entryId === entryId ? null : activeTicket
     persist({ cohorts, queues: nextQueues, activeTicket: nextTicket })
-    set({ queues: nextQueues, activeTicket: nextTicket })
+    // Re-hydrate to sync with backend
+    get().hydrateFromBackend()
   },
 
 toggleQueue: async (queueId) => {
@@ -483,6 +492,8 @@ toggleQueue: async (queueId) => {
         `${current.name} is now ${action}.`,
         'SYSTEM'
       )
+      // Re-hydrate to sync with backend
+      get().hydrateFromBackend()
     } catch (error) {
       // Extract actual backend error message
       let message = `Failed to ${wasOpen ? 'close' : 'open'} queue`
