@@ -53,13 +53,43 @@ export type QueueStatusEvent = {
   timestamp: number
 }
 
-export type WebSocketEvent = ServiceTimerEvent | QueuePositionEvent | QueueNotificationEvent | QueueStatusEvent
+// Queue occupancy event (capacity/occupancy changes)
+export type QueueOccupancyEvent = {
+  event: 'OCCUPANCY_CHANGED'
+  queueId: string
+  currentOccupants: number
+  availableSpace: number
+  maxCapacity: number
+  timestamp: number
+}
+
+// User join/leave event
+export type QueueUserEvent = {
+  event: 'USER_JOINED' | 'USER_LEFT'
+  queueId: string
+  userId: string
+  userName: string
+  position?: number
+  waitingCount: number
+  timestamp: number
+}
+
+export type WebSocketEvent = 
+  | ServiceTimerEvent 
+  | QueuePositionEvent 
+  | QueueNotificationEvent 
+  | QueueStatusEvent 
+  | QueueOccupancyEvent
+  | QueueUserEvent
+  | QueueEntryEvent
 
 export interface WebSocketCallbacks {
   onServiceTimerEvent?: (event: ServiceTimerEvent) => void
   onPositionUpdate?: (event: QueuePositionEvent) => void
   onNotification?: (event: QueueNotificationEvent) => void
   onQueueStatusChange?: (event: QueueStatusEvent) => void
+  onQueueOccupancyChange?: (event: QueueOccupancyEvent) => void
+  onQueueUserEvent?: (event: QueueUserEvent) => void
   onQueueEntryChange?: (event: QueueEntryEvent) => void
   onConnected?: () => void
   onDisconnected?: () => void
@@ -68,7 +98,7 @@ export interface WebSocketCallbacks {
 
 class QueueWebSocket {
   private client: Client | null = null
-  private subscriptions: Map<string, StompSubscription> = new Map()
+  private subscriptions: Map<string, StompSubscription | Map<string, StompSubscription>> = new Map()
   private callbacks: WebSocketCallbacks = {}
   private userId: string | null = null
   private reconnectAttempts = 0
@@ -115,6 +145,7 @@ class QueueWebSocket {
   private setupSubscriptions(): void {
     if (!this.client?.connected || !this.userId) return
 
+    // User-specific subscriptions
     const countdownSub = this.client.subscribe(`/user/${this.userId}/queue/countdown`, (msg: IMessage) => {
       try {
         const payload = JSON.parse(msg.body) as ServiceTimerEvent
@@ -145,25 +176,7 @@ class QueueWebSocket {
     })
     this.subscriptions.set('notifications', notificationSub)
 
-    const statusSub = this.client.subscribe(`/user/${this.userId}/queue/status`, (msg: IMessage) => {
-      try {
-        const payload = JSON.parse(msg.body) as QueueStatusEvent
-        this.callbacks.onQueueStatusChange?.(payload)
-      } catch (e) {
-        console.error('[WS] Failed to parse status message:', e)
-      }
-    })
-    this.subscriptions.set('status', statusSub)
-
-    const entrySub = this.client.subscribe(`/user/${this.userId}/queue/entries`, (msg: IMessage) => {
-      try {
-        const payload = JSON.parse(msg.body) as QueueEntryEvent
-        this.callbacks.onQueueEntryChange?.(payload)
-      } catch (e) {
-        console.error('[WS] Failed to parse entry message:', e)
-      }
-    })
-    this.subscriptions.set('entries', entrySub)
+    // Note: Queue-specific subscriptions are now managed via subscribeToQueue/unsubscribeFromQueue
   }
 
   private attemptReconnect(): void {
@@ -179,8 +192,74 @@ class QueueWebSocket {
     }, this.reconnectDelay * this.reconnectAttempts)
   }
 
+  /**
+   * Subscribe to real-time updates for a specific queue
+   * Subscribes to the backend's STOMP topics:
+   * - /topic/queue/{queueId}/status (queue status changes)
+   * - /topic/queue/{queueId}/occupancy (occupancy/capacity changes)
+   * - /topic/queue/{queueId}/events (user join/leave events)
+   */
+  subscribeToQueue(queueId: string): void {
+    if (!this.client?.connected || !this.userId) return
+
+    const queueSubscriptions = new Map<string, StompSubscription>()
+
+    // Queue status changes (open/close)
+    const statusSub = this.client.subscribe(`/topic/queue/${queueId}/status`, (msg: IMessage) => {
+      try {
+        const payload = JSON.parse(msg.body) as QueueStatusEvent
+        this.callbacks.onQueueStatusChange?.(payload)
+      } catch (e) {
+        console.error('[WS] Failed to parse status message:', e)
+      }
+    })
+    queueSubscriptions.set('status', statusSub)
+
+    // Queue occupancy changes (capacity/occupancy)
+    const occupancySub = this.client.subscribe(`/topic/queue/${queueId}/occupancy`, (msg: IMessage) => {
+      try {
+        const payload = JSON.parse(msg.body) as QueueOccupancyEvent
+        this.callbacks.onQueueOccupancyChange?.(payload)
+      } catch (e) {
+        console.error('[WS] Failed to parse occupancy message:', e)
+      }
+    })
+    queueSubscriptions.set('occupancy', occupancySub)
+
+    // User join/leave events
+    const eventsSub = this.client.subscribe(`/topic/queue/${queueId}/events`, (msg: IMessage) => {
+      try {
+        const payload = JSON.parse(msg.body) as QueueUserEvent
+        this.callbacks.onQueueUserEvent?.(payload)
+      } catch (e) {
+        console.error('[WS] Failed to parse queue event message:', e)
+      }
+    })
+    queueSubscriptions.set('events', eventsSub)
+
+    // Store queue subscriptions
+    this.subscriptions.set(`queue:${queueId}`, queueSubscriptions)
+  }
+
+/**
+   * Unsubscribe from a specific queue's topics
+   */
+  unsubscribeFromQueue(queueId: string): void {
+    const queueSubscriptions = this.subscriptions.get(`queue:${queueId}`) as Map<string, StompSubscription> | undefined
+    if (queueSubscriptions) {
+      queueSubscriptions.forEach((sub: StompSubscription) => sub.unsubscribe())
+      this.subscriptions.delete(`queue:${queueId}`)
+    }
+  }
+
   disconnect(): void {
-    this.subscriptions.forEach((sub) => sub.unsubscribe())
+    this.subscriptions.forEach((sub) => {
+      if (sub instanceof Map) {
+        sub.forEach((sub: StompSubscription) => sub.unsubscribe())
+      } else {
+        sub.unsubscribe()
+      }
+    })
     this.subscriptions.clear()
     this.client?.deactivate()
     this.client = null

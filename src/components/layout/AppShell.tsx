@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
@@ -11,7 +11,13 @@ export function AppShell() {
                   location.pathname.startsWith('/app/cohorts') || 
                   location.pathname.startsWith('/app/super-admin')
 
-  useQueueStatusSync()
+  // Extract queueId from URL if on queue detail page
+  const queueId = useMemo(() => {
+    const match = location.pathname.match(/\/app\/queues\/([^/]+)$/)
+    return match ? match[1] : undefined
+  }, [location.pathname])
+
+  useQueueStatusSync(queueId)
 
   useEffect(() => {
     const hydrate = () => void useQueueStore.getState()[isAdmin ? 'hydrateFromBackend' : 'hydrateTodayQueues']()
