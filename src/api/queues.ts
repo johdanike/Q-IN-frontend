@@ -92,7 +92,12 @@ export const queuesApi = {
   },
 
   async getTotpConfig(): Promise<{ timePeriodSeconds: number }> {
-    return api.get<{ timePeriodSeconds: number }>(API_ENDPOINTS.queues.totpConfig)
+    const result = await api.get<unknown>(API_ENDPOINTS.queues.totpConfig)
+    // Handle both envelope format { success, data } and raw { timePeriodSeconds }
+    if (result && typeof result === 'object' && 'success' in result) {
+      return (result as any).data as { timePeriodSeconds: number }
+    }
+    return result as { timePeriodSeconds: number }
   },
 
   async setTotpConfig(timePeriodSeconds: number): Promise<void> {
