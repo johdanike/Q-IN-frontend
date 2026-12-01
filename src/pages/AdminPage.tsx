@@ -216,7 +216,9 @@ export function AdminPage() {
       setTotpTimePeriod(config.timePeriodSeconds)
     } catch (error) {
       console.error('[TOTP Config] Load failed:', error)
-      notify('Failed to load TOTP config', 'error')
+      // Don't show error notification on initial load, just log it
+      console.warn('[TOTP Config] Using default value of 30 seconds')
+      setTotpTimePeriod(30)
     } finally {
       setTotpConfigLoading(false)
     }
@@ -229,11 +231,14 @@ export function AdminPage() {
       return
     }
     try {
+      setTotpConfigLoading(true)
       await queuesApi.setTotpConfig(totpTimePeriod)
       notify(`TOTP time period updated to ${totpTimePeriod} seconds`, 'success')
     } catch (error) {
       console.error('[TOTP Config] Save failed:', error)
       notify('Failed to update TOTP config', 'error')
+    } finally {
+      setTotpConfigLoading(false)
     }
   }
 
@@ -277,7 +282,6 @@ export function AdminPage() {
                     value={totpTimePeriod}
                     onChange={(event) => setTotpTimePeriod(Number(event.target.value))}
                     placeholder="30"
-                    disabled={totpConfigLoading}
                   />
                 </div>
                 <div className="flex items-end gap-2">
