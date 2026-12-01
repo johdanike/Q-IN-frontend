@@ -1,9 +1,11 @@
 import { api, type ApiResponse } from './client'
 import { API_ENDPOINTS } from './config'
+import { getOrCreateDeviceId } from '../lib/device'
 
 export interface LoginRequest {
   userIdentifier: string
   pin: string
+  deviceId?: string
 }
 
 export interface LoginResponse {
@@ -90,15 +92,24 @@ export interface UpdatePasswordRequest {
 
 export const authApi = {
   async login(credentials: LoginRequest): Promise<LoginResponse> {
-    return api.post<LoginResponse>(API_ENDPOINTS.auth.login, credentials, false)
+    return api.post<LoginResponse>(API_ENDPOINTS.auth.login, {
+      ...credentials,
+      deviceId: getOrCreateDeviceId(),
+    }, false)
   },
 
   async adminLogin(credentials: LoginRequest): Promise<LoginResponse> {
-    return api.post<LoginResponse>(API_ENDPOINTS.auth.adminLogin, credentials, false)
+    return api.post<LoginResponse>(API_ENDPOINTS.auth.adminLogin, {
+      ...credentials,
+      deviceId: getOrCreateDeviceId(),
+    }, false)
   },
 
   async superAdminLogin(credentials: LoginRequest): Promise<LoginResponse> {
-    return api.post<LoginResponse>(API_ENDPOINTS.auth.superAdminLogin, credentials, false)
+    return api.post<LoginResponse>(API_ENDPOINTS.auth.superAdminLogin, {
+      ...credentials,
+      deviceId: getOrCreateDeviceId(),
+    }, false)
   },
 
   async register(data: RegisterRequest): Promise<RegisterResponse> {
