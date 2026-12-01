@@ -105,9 +105,23 @@ export function LoginPage() {
         </div>
 
         {error ? (
-          <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13px] font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-            {error}
-          </p>
+          error.includes('another device') || error.includes('device binding') ? (
+            <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4 text-center dark:border-amber-700 dark:bg-amber-900/30">
+              <div className="flex items-center justify-center gap-2 text-amber-800 dark:text-amber-200 mb-2">
+                <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span className="font-semibold">Account locked to another device</span>
+              </div>
+              <p className="text-[13px] text-amber-700 dark:text-amber-300 leading-relaxed">
+                This account is already linked to a different browser or phone. Ask your cohort Admin to reset your device binding, then try signing in again.
+              </p>
+            </div>
+          ) : (
+            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13px] font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              {error}
+            </p>
+          )
         ) : null}
 
         <Button type="submit" size="lg" className="w-full" loading={loading}>

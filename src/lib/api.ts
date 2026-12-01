@@ -12,6 +12,7 @@
 
 export const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
+import { getOrCreateDeviceId, regenerateDeviceId } from './device'
 import { tokenStorage } from '../auth/tokenStorage'
 import { terminateSession } from '../session/sessionTermination'
 import { normalizeTotpCodeResponse, type TotpCodeResponse } from './totp'
@@ -42,11 +43,13 @@ interface ApiEnvelope<T> {
 
 export class ApiError extends Error {
   status: number
+  code?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -65,6 +68,13 @@ export function saveTokens(tokens: Tokens | null): void {
     return
   }
   tokenStorage.set(tokens.accessToken, tokens.refreshToken, tokens.userId)
+}
+
+export interface ErrorResponse {
+  success: boolean
+  message: string
+  code?: string
+  data?: any
 }
 
 interface RequestOptions {
@@ -95,6 +105,10 @@ async function requestOnce<T>(path: string, options: RequestOptions, token: stri
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (auth && token) headers.Authorization = `Bearer ${token}`
+  
+  // Always attach X-Device-Id header
+  const deviceId = getOrCreateDeviceId()
+  headers['X-Device-Id'] = deviceId
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
@@ -129,7 +143,40 @@ async function requestOnce<T>(path: string, options: RequestOptions, token: stri
   }
 
   if (!response.ok || !envelope.success) {
-    throw new ApiError(envelope.message || `Request failed (${response.status})`, response.status)
+    // Handle specific error codes
+    const errMsg = envelope.message || `Request failed (${response.status})`
+    const errorCode = (envelope as unknown as ErrorResponse).code
+    
+    // Handle specific error codes from backend
+    if (response.status === 400 && errorCode === 'DEVICE_ID_REQUIRED') {
+      // Auto-retry with regenerated device ID
+      regenerateDeviceId()
+      throw new ApiError('Device ID was invalid. A new device ID has been generated. Please try again.', 400, 'DEVICE_ID_REQUIRED')
+    }
+    
+    if (response.status === 401) {
+      if (errorCode === 'SESSION_INVALIDATED') {
+        // Don't attempt refresh, immediately terminate session
+        await terminateSession('SESSION_INVALIDATED')
+        throw new ApiError('Your session has been invalidated. Please log in again.', 401, 'SESSION_INVALIDATED')
+      }
+      if (errorCode === 'DEVICE_MISMATCH') {
+        await terminateSession('DEVICE_MISMATCH')
+        throw new ApiError('This account is already linked to another device. Please contact your admin to reset your device binding.', 401, 'DEVICE_MISMATCH')
+      }
+    }
+    
+    if (response.status === 403 && errorCode === 'DEVICE_MISMATCH') {
+      throw new ApiError('This account is already linked to another device. Please contact your admin to reset your device binding.', 403, 'DEVICE_MISMATCH')
+    }
+    
+    // Standard error handling
+    const apiError = new ApiError(errMsg, response.status)
+    // Attach error code if present
+    if (errorCode) {
+      (apiError as any).code = errorCode
+    }
+    throw apiError
   }
 
   // If there's no `data` field, the entire response body is the data.
@@ -163,10 +210,16 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     return await promise
   } catch (error) {
     const isUnauthorized = error instanceof ApiError && error.status === 401
+    const isDeviceMismatch = error instanceof ApiError && error.code === 'DEVICE_MISMATCH'
+    const isSessionInvalidated = error instanceof ApiError && error.code === 'SESSION_INVALIDATED'
+    
+    // Don't attempt refresh on DEVICE_MISMATCH or SESSION_INVALIDATED
     const canRefresh =
       options.allowRefresh !== false &&
       tokens?.refreshToken &&
-      isUnauthorized
+      isUnauthorized &&
+      !isDeviceMismatch &&
+      !isSessionInvalidated
 
     if (canRefresh) {
       try {
@@ -585,6 +638,19 @@ export async function fetchQueueStats(queueId: string): Promise<string> {
 export async function fetchTotpCode(queueId: string): Promise<TotpCodeResponse> {
   const payload = await request<unknown>(`/api/queue/${queueId}/totp-code`)
   return normalizeTotpCodeResponse(payload)
+}
+
+/** Get current TOTP time period config (admin/super-admin). */
+export async function fetchTotpConfig(): Promise<{ timePeriodSeconds: number }> {
+  return request<{ timePeriodSeconds: number }>('/api/queue/totp/config')
+}
+
+/** Set TOTP time period config (admin/super-admin). */
+export async function setTotpConfig(timePeriodSeconds: number): Promise<void> {
+  await request(`/api/queue/totp/config`, {
+    method: 'PUT',
+    body: { timePeriodSeconds },
+  })
 }
 
 export interface BackendCreateQueuePayload {

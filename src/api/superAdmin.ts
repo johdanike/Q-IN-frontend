@@ -59,4 +59,8 @@ export const superAdminApi = {
   async deleteAdmin(id: string): Promise<void> {
     return api.delete<void>(API_ENDPOINTS.superAdmin.deleteAdmin(id))
   },
+
+  async resetDevice(id: string): Promise<void> {
+    return api.post<void>(API_ENDPOINTS.superAdmin.resetDevice(id))
+  },
 }

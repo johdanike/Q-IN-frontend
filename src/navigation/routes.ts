@@ -6,8 +6,14 @@ export const ROUTES = {
   dashboard: '/app/dashboard',
 } as const
 
-export function redirectToLogin(): void {
-  if (typeof window !== 'undefined' && window.location.pathname !== ROUTES.login) {
-    window.location.replace(ROUTES.login)
+export function redirectToLogin(reason?: string): void {
+  if (typeof window !== 'undefined') {
+    const url = new URL(ROUTES.login, window.location.origin)
+    if (reason) {
+      url.searchParams.set('reason', reason)
+    }
+    if (window.location.pathname !== ROUTES.login) {
+      window.location.replace(url.toString())
+    }
   }
 }

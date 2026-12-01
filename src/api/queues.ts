@@ -91,6 +91,14 @@ export const queuesApi = {
     return normalizeTotpCodeResponse(payload)
   },
 
+  async getTotpConfig(): Promise<{ timePeriodSeconds: number }> {
+    return api.get<{ timePeriodSeconds: number }>(API_ENDPOINTS.queues.totpConfig)
+  },
+
+  async setTotpConfig(timePeriodSeconds: number): Promise<void> {
+    return api.put<void>(API_ENDPOINTS.queues.totpConfig, { timePeriodSeconds })
+  },
+
   async getServiceTimerStatus(userId: string): Promise<any> {
     return api.get<any>(API_ENDPOINTS.queues.serviceTimer(userId))
   },

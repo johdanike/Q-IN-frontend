@@ -144,7 +144,7 @@ export function Topbar() {
                     type="button"
                     onClick={async () => {
                       setMenuOpen(false)
-                      await terminateSession({ navigate })
+                      await terminateSession('MANUAL', { navigate })
                     }}
                     className={cn(
                       'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium',

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { queueWebSocket, type QueueStatusEvent, type QueueEntryEvent, type QueueOccupancyEvent, type QueueUserEvent } from '../realtime/queueWebSocket'
+import { queueWebSocket, type QueueStatusEvent } from '../realtime/queueWebSocket'
 import { useQueueStore } from '../stores/queue'
 
 export function useQueueStatusSync(queueId?: string): void {

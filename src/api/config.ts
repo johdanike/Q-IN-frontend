@@ -33,6 +33,7 @@ export const API_ENDPOINTS = {
     updateCapacity: (queueId: string, capacity: number) => `/api/queue/${queueId}/capacity/${capacity}`,
     delete: (queueId: string) => `/api/queue/${queueId}/delete`,
     totpCode: (queueId: string) => `/api/queue/${queueId}/totp-code`,
+    totpConfig: '/api/queue/totp/config',
     serviceTimer: (userId: string) => `/api/queue/${userId}/service-timer`,
     startServiceTimer: (userId: string) => `/api/queue/${userId}/service-timer/start`,
   },
@@ -64,6 +65,7 @@ export const API_ENDPOINTS = {
     promoteAdmin: '/api/v1/super-admin/admins/promote',
     suspendAdmin: (id: string) => `/api/v1/super-admin/admins/${id}/suspend`,
     deleteAdmin: (id: string) => `/api/v1/super-admin/admins/${id}`,
+    resetDevice: (id: string) => `/api/v1/admin/users/${id}/reset-device`,
   },
   webhooks: {
     list: '/api/v1/webhooks',

@@ -78,6 +78,12 @@ export interface AdminRecord {
   role: Role
   status: 'ACTIVE' | 'SUSPENDED'
   lastActive: string
+  /** Whether the admin has a bound device. */
+  hasBoundDevice?: boolean
+  /** Name of the bound device (e.g., "Chrome on Android"). */
+  deviceName?: string | null
+  /** ISO timestamp when the device was bound. */
+  deviceBoundAt?: string | null
 }
 
 export interface WebhookRecord {
