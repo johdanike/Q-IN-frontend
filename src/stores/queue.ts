@@ -319,6 +319,11 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           set({ lastJoinError: 'That queue could not be found.' })
           return 'missing'
         }
+        // Prevent joining closed queues
+        if (!queue.isOpen) {
+          set({ lastJoinError: 'This queue is closed. You cannot join a closed queue.' })
+          return 'closed'
+        }
         if (!queues.some((q) => q.id === queue.id)) queues = [queue, ...queues]
 
         const newEntry: QueueEntry = {
