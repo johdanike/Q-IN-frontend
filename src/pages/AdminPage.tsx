@@ -6,6 +6,7 @@ import {
   Badge,
   Button,
   Card,
+  CardBody,
   CardHeader,
   EmptyState,
   Input,
@@ -211,8 +212,10 @@ export function AdminPage() {
     try {
       setTotpConfigLoading(true)
       const config = await queuesApi.getTotpConfig()
+      console.log('[TOTP Config] Loaded:', config)
       setTotpTimePeriod(config.timePeriodSeconds)
     } catch (error) {
+      console.error('[TOTP Config] Load failed:', error)
       notify('Failed to load TOTP config', 'error')
     } finally {
       setTotpConfigLoading(false)
@@ -229,6 +232,7 @@ export function AdminPage() {
       await queuesApi.setTotpConfig(totpTimePeriod)
       notify(`TOTP time period updated to ${totpTimePeriod} seconds`, 'success')
     } catch (error) {
+      console.error('[TOTP Config] Save failed:', error)
       notify('Failed to update TOTP config', 'error')
     }
   }
@@ -253,41 +257,51 @@ export function AdminPage() {
     }, [])
 
     return (
-      <form onSubmit={submitTotpConfig} className="space-y-4">
-        <div className="flex items-center gap-4">
-          <div className="flex-1">
-            <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-              TOTP Code Validity Period (seconds)
-            </label>
-            <Input
-              type="number"
-              min={5}
-              max={300}
-              value={totpTimePeriod}
-              onChange={(event) => setTotpTimePeriod(Number(event.target.value))}
-              placeholder="30"
-              disabled={totpConfigLoading}
-            />
-          </div>
-          <div className="flex items-end gap-2">
-            <Button type="submit" loading={totpConfigLoading}>
-              <IconRefreshCw className="h-4 w-4 mr-1.5" />
-              Save Changes
-            </Button>
-            <Button type="button" variant="ghost" onClick={loadTotpConfig} disabled={totpConfigLoading}>
-              <IconRefreshCw className="h-4 w-4 mr-1.5" />
-              Refresh
-            </Button>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 text-[13px] text-slate-500 dark:text-slate-400">
-          <IconInfo className="h-4 w-4 shrink-0" />
-          <span>
-            TOTP codes rotate every <strong>{totpTimePeriod} seconds</strong>. Minimum 5 seconds, maximum 300 seconds.
-            Changes apply globally to all queues immediately.
-          </span>
-        </div>
-      </form>
+      <Card>
+        <CardHeader
+          title="TOTP Configuration"
+          description="Configure the TOTP code validity period (5-300 seconds). Changes affect all queues globally."
+        />
+        <CardBody className="space-y-4">
+          <form onSubmit={submitTotpConfig} className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+              <div className="flex-1 sm:flex sm:items-end sm:gap-4">
+                <div className="flex-1">
+                  <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    TOTP Code Validity Period (seconds)
+                  </label>
+                  <Input
+                    type="number"
+                    min={5}
+                    max={300}
+                    value={totpTimePeriod}
+                    onChange={(event) => setTotpTimePeriod(Number(event.target.value))}
+                    placeholder="30"
+                    disabled={totpConfigLoading}
+                  />
+                </div>
+                <div className="flex items-end gap-2">
+                  <Button type="submit" loading={totpConfigLoading}>
+                    <IconRefreshCw className="h-4 w-4 mr-1.5" />
+                    Save Changes
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={loadTotpConfig} disabled={totpConfigLoading}>
+                    <IconRefreshCw className="h-4 w-4 mr-1.5" />
+                    Refresh
+                  </Button>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 text-[13px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <IconInfo className="h-4 w-4 shrink-0" />
+              <span>
+                TOTP codes rotate every <strong>{totpTimePeriod} seconds</strong>. Minimum 5 seconds, maximum 300 seconds.
+                Changes apply globally to all queues immediately.
+              </span>
+            </div>
+          </form>
+        </CardBody>
+      </Card>
     )
   }
 
