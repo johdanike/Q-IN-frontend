@@ -342,7 +342,20 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           .getState()
           .push('You joined the queue', `You are in line for ${queue.name}. We'll let you know when you're close.`)
         // Re-hydrate to sync with backend and get correct entry ID
-        get().hydrateFromBackend()
+        await get().hydrateFromBackend()
+        // Update activeTicket with backend's entry ID for current user
+        const updatedQueue = get().queues.find((q) => q.id === queue.id)
+        if (updatedQueue) {
+          const userEntry = updatedQueue.entries.find(
+            (e) => e.name === name && e.status === 'WAITING'
+          )
+          if (userEntry) {
+            const currentTicket = get().activeTicket
+            if (currentTicket) {
+              set({ activeTicket: { ...currentTicket, entryId: userEntry.id } })
+            }
+          }
+        }
         return 'joined'
       } catch (error) {
         const message =

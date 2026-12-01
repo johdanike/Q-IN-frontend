@@ -28,13 +28,16 @@ import {
   IconTrash,
   IconUsers,
   IconWebhook,
+  IconRefreshCw,
+  IconInfo,
+  IconRotateCw,
 } from '../components/icons'
 import type { AdminRecord, Role, WebhookRecord, Queue } from '../lib/types'
 import { cn, formatDate, timeAgo } from '../lib/utils'
 import { useAuthStore } from '../stores/auth'
 import { useQueueStore } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
-import { webhooksApi, superAdminApi } from '../api'
+import { webhooksApi, superAdminApi, queuesApi } from '../api'
 
 type TabId = 'queues' | 'admins' | 'webhooks'
 
@@ -70,6 +73,8 @@ export function AdminPage() {
   const [capacityValue, setCapacityValue] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteQueueId, setDeleteQueueId] = useState<string | null>(null)
+  const [totpTimePeriod, setTotpTimePeriod] = useState(30)
+  const [totpConfigLoading, setTotpConfigLoading] = useState(false)
 
   useEffect(() => {
     const hydrate = () => void hydrateFromBackend()
@@ -201,6 +206,33 @@ export function AdminPage() {
     setDeleteQueueId(null)
   }
 
+  // TOTP Configuration handlers
+  const loadTotpConfig = async () => {
+    try {
+      setTotpConfigLoading(true)
+      const config = await queuesApi.getTotpConfig()
+      setTotpTimePeriod(config.timePeriodSeconds)
+    } catch (error) {
+      notify('Failed to load TOTP config', 'error')
+    } finally {
+      setTotpConfigLoading(false)
+    }
+  }
+
+  const submitTotpConfig = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (totpTimePeriod < 5 || totpTimePeriod > 300) {
+      notify('Time period must be between 5 and 300 seconds', 'error')
+      return
+    }
+    try {
+      await queuesApi.setTotpConfig(totpTimePeriod)
+      notify(`TOTP time period updated to ${totpTimePeriod} seconds`, 'success')
+    } catch (error) {
+      notify('Failed to update TOTP config', 'error')
+    }
+  }
+
   const handleQueueToggle = async (queue: Queue) => {
     try {
       if (queue.isOpen) {
@@ -212,6 +244,51 @@ export function AdminPage() {
     } catch {
       notify(`Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`, 'error')
     }
+  }
+
+  // TOTP Configuration Section Component
+  const TotpConfigSection = () => {
+    useEffect(() => {
+      loadTotpConfig()
+    }, [])
+
+    return (
+      <form onSubmit={submitTotpConfig} className="space-y-4">
+        <div className="flex items-center gap-4">
+          <div className="flex-1">
+            <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              TOTP Code Validity Period (seconds)
+            </label>
+            <Input
+              type="number"
+              min={5}
+              max={300}
+              value={totpTimePeriod}
+              onChange={(event) => setTotpTimePeriod(Number(event.target.value))}
+              placeholder="30"
+              disabled={totpConfigLoading}
+            />
+          </div>
+          <div className="flex items-end gap-2">
+            <Button type="submit" loading={totpConfigLoading}>
+              <IconRefreshCw className="h-4 w-4 mr-1.5" />
+              Save Changes
+            </Button>
+            <Button type="button" variant="ghost" onClick={loadTotpConfig} disabled={totpConfigLoading}>
+              <IconRefreshCw className="h-4 w-4 mr-1.5" />
+              Refresh
+            </Button>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-[13px] text-slate-500 dark:text-slate-400">
+          <IconInfo className="h-4 w-4 shrink-0" />
+          <span>
+            TOTP codes rotate every <strong>{totpTimePeriod} seconds</strong>. Minimum 5 seconds, maximum 300 seconds.
+            Changes apply globally to all queues immediately.
+          </span>
+        </div>
+      </form>
+    )
   }
 
   return (
@@ -348,10 +425,21 @@ export function AdminPage() {
                     )
                   })}
                 </tbody>
-              </table>
+</table>
             </div>
           </Card>
-        </div>
+          </div>
+        ) : null}
+
+      {/* TOTP Configuration Section */}
+      {tab === 'queues' && isSuperAdmin ? (
+        <Card>
+          <CardHeader
+            title="TOTP Configuration"
+            description="Configure the TOTP code validity period (5-300 seconds). Changes affect all queues globally."
+          />
+          <TotpConfigSection />
+        </Card>
       ) : null}
 
       {tab === 'admins' && isSuperAdmin ? (
@@ -372,6 +460,7 @@ export function AdminPage() {
                   <th className="px-5 py-2.5 font-semibold">Admin</th>
                   <th className="px-3 py-2.5 font-semibold">Role</th>
                   <th className="px-3 py-2.5 font-semibold">Status</th>
+                  <th className="px-3 py-2.5 font-semibold">Device</th>
                   <th className="px-3 py-2.5 font-semibold">Last active</th>
                   <th className="px-5 py-2.5 text-right font-semibold">Actions</th>
                 </tr>
@@ -406,6 +495,22 @@ export function AdminPage() {
                           </Badge>
                         </td>
                         <td className="px-3 py-3 text-slate-500 dark:text-slate-400">{timeAgo(admin.lastActive)}</td>
+                        <td className="px-3 py-3">
+                          {admin.hasBoundDevice ? (
+                            <div className="flex flex-col gap-0.5">
+                              <Badge tone="success" className="text-[10px]">
+                                {admin.deviceName ?? 'Bound'}
+                              </Badge>
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                {admin.deviceBoundAt ? timeAgo(admin.deviceBoundAt) : 'Unknown'}
+                              </span>
+                            </div>
+                          ) : (
+                            <Badge tone="neutral" className="text-[10px]">
+                              Unbound
+                            </Badge>
+                          )}
+                        </td>
                         <td className="px-5 py-3">
                           {isSuperAdmin ? (
                             <div className="flex items-center justify-end gap-1">
@@ -433,6 +538,31 @@ export function AdminPage() {
                             >
                               {admin.status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}
                             </Button>
+                            {admin.hasBoundDevice ? (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-amber-500 hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-500/10"
+                                aria-label={`Reset device for ${admin.name}`}
+                                onClick={async () => {
+                                  try {
+                                    await superAdminApi.resetDevice(admin.id)
+                                    setAdmins((current) =>
+                                      current.map((item) =>
+                                        item.id === admin.id
+                                          ? { ...item, hasBoundDevice: false, deviceName: null, deviceBoundAt: null }
+                                          : item,
+                                      ),
+                                    )
+                                    notify(`Device binding reset for ${admin.name}`, 'success')
+                                  } catch {
+                                    notify('Failed to reset device', 'error')
+                                  }
+                                }}
+                              >
+                                <IconRotateCw className="h-4 w-4" />
+                              </Button>
+                            ) : null}
                             <Button
                               size="icon"
                               variant="ghost"

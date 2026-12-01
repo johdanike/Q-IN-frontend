@@ -91,11 +91,31 @@ export const queuesApi = {
     return normalizeTotpCodeResponse(payload)
   },
 
+  async getTotpConfig(): Promise<{ timePeriodSeconds: number }> {
+    return api.get<{ timePeriodSeconds: number }>(API_ENDPOINTS.queues.totpConfig)
+  },
+
+  async setTotpConfig(timePeriodSeconds: number): Promise<void> {
+    return api.put<void>(API_ENDPOINTS.queues.totpConfig, { timePeriodSeconds })
+  },
+
   async getServiceTimerStatus(userId: string): Promise<any> {
     return api.get<any>(API_ENDPOINTS.queues.serviceTimer(userId))
   },
 
   async startServiceTimer(userId: string): Promise<void> {
     return api.post<void>(API_ENDPOINTS.queues.startServiceTimer(userId))
+  },
+
+  async toggleQueue(queueId: string, isOpen: boolean): Promise<void> {
+    return api.patch<void>(API_ENDPOINTS.queues.toggle(queueId), { isOpen })
+  },
+
+  async reopenQueue(queueId: string): Promise<void> {
+    return api.post<void>(API_ENDPOINTS.queues.reopen(queueId))
+  },
+
+  async getPosition(userId: string): Promise<{ position: number; queueName: string }> {
+    return api.get<{ position: number; queueName: string }>(API_ENDPOINTS.queues.position(userId))
   },
 }

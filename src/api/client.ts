@@ -39,12 +39,14 @@ export interface PaginatedResponse<T> {
 export class ApiError extends Error {
   public status: number
   public data?: unknown
+  public code?: string
 
-  constructor(message: string, status: number, data?: unknown) {
+  constructor(message: string, status: number, data?: unknown, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.data = data
+    this.code = code
   }
 }
 
@@ -136,7 +138,7 @@ async function request<T>(
   try {
     data = await response.json()
   } catch {
-    throw new ApiError('Invalid response from server', response.status)
+    throw new ApiError('Invalid response from server', response.status, undefined, 'INVALID_RESPONSE')
   }
 
   if (!response.ok || !data.success) {
@@ -193,13 +195,13 @@ export const api = {
         if (!hasRefreshToken) {
           tokenStorage.clear()
         }
-        throw new ApiError('Session expired. Please log in again.', 401)
+throw new ApiError('Session expired. Please log in again.', 401, undefined, 'SESSION_EXPIRED')
       }
 
       const data = await response.json()
-      if (!response.ok || !data.success) {
-        throw new ApiError(data.message ?? 'Upload failed', response.status, data.data)
-      }
+if (!response.ok || !data.success) {
+    throw new ApiError(data.message ?? 'Upload failed', response.status, data.data, 'UPLOAD_FAILED')
+  }
       return data.data as T
     }
 

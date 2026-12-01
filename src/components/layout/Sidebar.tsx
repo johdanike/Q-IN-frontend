@@ -57,7 +57,7 @@ export function Sidebar() {
   )
 
   const handleLogout = async () => {
-    await terminateSession({ navigate })
+    await terminateSession('MANUAL', { navigate })
   }
 
   const content = (

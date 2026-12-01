@@ -220,7 +220,7 @@ export function SettingsPage() {
                 className="w-full justify-start"
                 leftIcon={<IconLogout className="h-4 w-4" />}
                 onClick={async () => {
-                  await terminateSession({ navigate })
+                  await terminateSession('MANUAL', { navigate })
                 }}
               >
                 Sign out

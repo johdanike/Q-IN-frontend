@@ -268,6 +268,19 @@ export const IconInfo = (p: IconProps) => (
   </Svg>
 )
 
+export const IconRefreshCw = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0zM12 3v4M12 17v4" />
+    <path d="M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+  </Svg>
+)
+
+export const IconRotateCw = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 2.03 4.93 4.5S13.97 12 12 12m0-10a1 1 0 0 0-1 1v3a1 1 0 1 0 2 0V4a1 1 0 0 0-1-1Z" />
+  </Svg>
+)
+
 export const IconCopy = (p: IconProps) => (
   <Svg {...p}>
     <rect x="9" y="9" width="12" height="12" rx="2" />

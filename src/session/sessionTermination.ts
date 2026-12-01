@@ -1,7 +1,9 @@
 import { tokenStorage } from '../auth/tokenStorage'
 import { socketClient } from '../realtime/socketClient'
 import { resetAppCache } from '../cache/resetAppCache'
-import { ROUTES } from '../navigation/routes'
+import { ROUTES, redirectToLogin } from '../navigation/routes'
+
+export type TerminationReason = 'EXPIRED' | 'SESSION_INVALIDATED' | 'DEVICE_MISMATCH' | 'MANUAL'
 
 let inFlight: Promise<void> | null = null
 
@@ -26,7 +28,10 @@ async function logoutWithTimeout(ms = 1200): Promise<void> {
   }
 }
 
-export async function terminateSession(opts?: { navigate?: (to: string, options?: { replace?: boolean }) => void }): Promise<void> {
+export async function terminateSession(
+  reason: TerminationReason = 'MANUAL',
+  opts?: { navigate?: (to: string, options?: { replace?: boolean }) => void }
+): Promise<void> {
   if (inFlight) return inFlight
   inFlight = (async () => {
     try {
@@ -52,8 +57,7 @@ export async function terminateSession(opts?: { navigate?: (to: string, options?
         opts.navigate(ROUTES.login, { replace: true })
       } else {
         try {
-          const { redirectToLogin } = await import('../navigation/routes')
-          redirectToLogin()
+          redirectToLogin(reason)
         } catch {}
       }
     }

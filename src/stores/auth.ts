@@ -27,6 +27,19 @@ function mapLoginResponseToUser(response: LoginResponse, userIdentifier: string)
   }
 }
 
+// Multi-tab synchronization: listen for auth storage changes
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'qin:user' && event.newValue === null) {
+      // Auth was cleared in another tab - clear local state
+      try {
+        const { useAuthStore } = require('./stores/auth')
+        useAuthStore.setState({ user: null, error: null })
+      } catch {}
+    }
+  })
+}
+
 interface AuthState {
   user: User | null
   loading: boolean
@@ -86,8 +99,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (error) {
       let message = 'Login failed. Please try again.'
       if (error instanceof ApiError) {
-        const data = error.data as { message?: string } | undefined
-        if (error.status === 401) {
+        if (error.code === 'DEVICE_MISMATCH') {
+          message = 'This account is already linked to another device. Please contact your admin to reset your device binding.'
+        } else if (error.code === 'SESSION_INVALIDATED') {
+          message = 'Your session has been invalidated. Please log in again.'
+        } else if (error.status === 401) {
+          const data = error.data as { message?: string } | undefined
           message = data?.message ?? 'Invalid email/username or PIN.'
         } else if (error.status === 403) {
           message = 'Account not verified. Please check your email.'
@@ -96,6 +113,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         } else if (error.status >= 500) {
           message = 'Server error. Please try again later.'
         } else {
+          const data = error.data as { message?: string } | undefined
           message = data?.message ?? error.message
         }
       } else if (error instanceof Error) {
