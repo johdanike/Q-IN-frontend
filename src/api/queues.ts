@@ -106,4 +106,16 @@ export const queuesApi = {
   async startServiceTimer(userId: string): Promise<void> {
     return api.post<void>(API_ENDPOINTS.queues.startServiceTimer(userId))
   },
+
+  async toggleQueue(queueId: string, isOpen: boolean): Promise<void> {
+    return api.patch<void>(API_ENDPOINTS.queues.toggle(queueId), { isOpen })
+  },
+
+  async reopenQueue(queueId: string): Promise<void> {
+    return api.post<void>(API_ENDPOINTS.queues.reopen(queueId))
+  },
+
+  async getPosition(userId: string): Promise<{ position: number; queueName: string }> {
+    return api.get<{ position: number; queueName: string }>(API_ENDPOINTS.queues.position(userId))
+  },
 }

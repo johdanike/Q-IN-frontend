@@ -34,8 +34,11 @@ export const API_ENDPOINTS = {
     delete: (queueId: string) => `/api/queue/${queueId}/delete`,
     totpCode: (queueId: string) => `/api/queue/${queueId}/totp-code`,
     totpConfig: '/api/queue/totp/config',
+    toggle: (queueId: string) => `/api/queue/${queueId}`,
+    reopen: (queueId: string) => `/api/queue/${queueId}/reopen`,
     serviceTimer: (userId: string) => `/api/queue/${userId}/service-timer`,
     startServiceTimer: (userId: string) => `/api/queue/${userId}/service-timer/start`,
+    position: (userId: string) => `/api/queue/${userId}/position`,
   },
   notifications: {
     list: '/api/v1/notifications',
@@ -75,6 +78,7 @@ export const API_ENDPOINTS = {
     delete: (id: string) => `/api/v1/webhooks/${id}`,
     test: (id: string) => `/api/v1/webhooks/${id}/test`,
     deliveries: (id: string) => `/api/v1/webhooks/${id}/deliveries`,
+    generic: (source: string) => `/api/webhooks/${source}`,
   },
   health: '/api/health',
 } as const
