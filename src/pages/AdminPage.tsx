@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import {
@@ -42,9 +42,9 @@ import { webhooksApi, superAdminApi, queuesApi } from '../api'
 
 type TabId = 'queues' | 'admins' | 'webhooks'
 
-const TABS: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
+const ALL_TABS: Array<{ id: TabId; label: string; icon: React.ReactNode; superAdminOnly?: boolean }> = [
   { id: 'queues', label: 'Queues', icon: <IconQueue className="h-4 w-4" /> },
-  { id: 'admins', label: 'Admins', icon: <IconShield className="h-4 w-4" /> },
+  { id: 'admins', label: 'Admins', icon: <IconShield className="h-4 w-4" />, superAdminOnly: true },
   { id: 'webhooks', label: 'Webhooks', icon: <IconWebhook className="h-4 w-4" /> },
 ]
 
@@ -61,7 +61,11 @@ export function AdminPage() {
   const currentUser = useAuthStore((state) => state.user)
   const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN'
 
+  const visibleTabs = ALL_TABS.filter((item) => !item.superAdminOnly || isSuperAdmin)
+
   const [admins, setAdmins] = useState<AdminRecord[]>([])
+  const [adminsLoading, setAdminsLoading] = useState(false)
+  const [togglingAdminId, setTogglingAdminId] = useState<string | null>(null)
   const [webhooks, setWebhooks] = useState<WebhookRecord[]>([])
   const [webhooksLoading, setWebhooksLoading] = useState(true)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -74,29 +78,46 @@ export function AdminPage() {
   const [capacityValue, setCapacityValue] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteQueueId, setDeleteQueueId] = useState<string | null>(null)
-  const [totpTimePeriod, setTotpTimePeriod] = useState(30)
-  const [totpConfigLoading, setTotpConfigLoading] = useState(false)
+
+  // TOTP config state (string input so clearing/editing doesn't jump to 0)
+  const [totpInput, setTotpInput] = useState('30')
+  const [savedTotpPeriod, setSavedTotpPeriod] = useState(30)
+  const [totpFetching, setTotpFetching] = useState(false)
+  const [totpSaving, setTotpSaving] = useState(false)
+
+  // Reset tab if a non-super-admin somehow lands on 'admins'
+  useEffect(() => {
+    if (!isSuperAdmin && tab === 'admins') {
+      setTab('queues')
+    }
+  }, [isSuperAdmin, tab])
 
   useEffect(() => {
     const hydrate = () => void hydrateFromBackend()
     hydrate()
     const id = window.setInterval(hydrate, 15000)
     window.addEventListener('focus', hydrate)
-    return () => { window.clearInterval(id); window.removeEventListener('focus', hydrate) }
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener('focus', hydrate)
+    }
   }, [hydrateFromBackend])
 
   useEffect(() => {
-    webhooksApi.getAll()
-      .then(data => {
-        setWebhooks(data.map(w => ({
-          id: w.id,
-          endpoint: w.url,
-          events: w.events,
-          active: w.active,
-          deliveries: 0,
-          failures: 0,
-          createdAt: w.createdAt,
-        })))
+    webhooksApi
+      .getAll()
+      .then((data) => {
+        setWebhooks(
+          data.map((w) => ({
+            id: w.id,
+            endpoint: w.url,
+            events: w.events,
+            active: w.active,
+            deliveries: 0,
+            failures: 0,
+            createdAt: w.createdAt,
+          })),
+        )
       })
       .catch(() => {})
       .finally(() => setWebhooksLoading(false))
@@ -105,13 +126,41 @@ export function AdminPage() {
   useEffect(() => {
     if (!isSuperAdmin) return
     let cancelled = false
-    superAdminApi.getAdmins()
-      .then(data => {
+    setAdminsLoading(true)
+    superAdminApi
+      .getAdmins()
+      .then((data) => {
         if (!cancelled) setAdmins(data)
       })
       .catch(() => {})
-    return () => { cancelled = true }
+      .finally(() => {
+        if (!cancelled) setAdminsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [isSuperAdmin])
+
+  const loadTotpConfig = useCallback(async () => {
+    try {
+      setTotpFetching(true)
+      const config = await queuesApi.getTotpConfig()
+      const seconds = config?.timePeriodSeconds ?? 30
+      setSavedTotpPeriod(seconds)
+      setTotpInput(String(seconds))
+    } catch (error) {
+      console.warn('[TOTP Config] Load failed, defaulting to 30s:', error)
+      setSavedTotpPeriod(30)
+      setTotpInput('30')
+    } finally {
+      setTotpFetching(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isSuperAdmin) return
+    void loadTotpConfig()
+  }, [isSuperAdmin, loadTotpConfig])
 
   const waiting = queues.reduce(
     (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
@@ -182,7 +231,7 @@ export function AdminPage() {
     try {
       await updateQueueCapacity(capacityQueue.id, newCapacity)
       notify(`Capacity updated to ${newCapacity}`)
-    } catch (error) {
+    } catch {
       notify('Failed to update capacity', 'error')
     }
     setCapacityOpen(false)
@@ -200,45 +249,30 @@ export function AdminPage() {
     try {
       await deleteQueue(deleteQueueId)
       notify('Queue deleted')
-    } catch (error) {
+    } catch {
       notify('Failed to delete queue', 'error')
     }
     setDeleteOpen(false)
     setDeleteQueueId(null)
   }
 
-  // TOTP Configuration handlers
-  const loadTotpConfig = async () => {
-    try {
-      setTotpConfigLoading(true)
-      const config = await queuesApi.getTotpConfig()
-      console.log('[TOTP Config] Loaded:', config)
-      setTotpTimePeriod(config.timePeriodSeconds)
-    } catch (error) {
-      console.error('[TOTP Config] Load failed:', error)
-      // Don't show error notification on initial load, just log it
-      console.warn('[TOTP Config] Using default value of 30 seconds')
-      setTotpTimePeriod(30)
-    } finally {
-      setTotpConfigLoading(false)
-    }
-  }
-
   const submitTotpConfig = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (totpTimePeriod < 5 || totpTimePeriod > 300) {
-      notify('Time period must be between 5 and 300 seconds', 'error')
+    const parsed = Number(totpInput)
+    if (!Number.isInteger(parsed) || parsed < 5 || parsed > 300) {
+      notify('Time period must be a whole number between 5 and 300 seconds', 'error')
       return
     }
     try {
-      setTotpConfigLoading(true)
-      await queuesApi.setTotpConfig(totpTimePeriod)
-      notify(`TOTP time period updated to ${totpTimePeriod} seconds`, 'success')
+      setTotpSaving(true)
+      await queuesApi.setTotpConfig(parsed)
+      setSavedTotpPeriod(parsed)
+      notify(`TOTP time period updated to ${parsed} seconds`, 'success')
     } catch (error) {
       console.error('[TOTP Config] Save failed:', error)
       notify('Failed to update TOTP config', 'error')
     } finally {
-      setTotpConfigLoading(false)
+      setTotpSaving(false)
     }
   }
 
@@ -255,58 +289,27 @@ export function AdminPage() {
     }
   }
 
-  // TOTP Configuration Section Component
-  const TotpConfigSection = () => {
-    useEffect(() => {
-      loadTotpConfig()
-    }, [])
-
-    return (
-      <Card>
-        <CardHeader
-          title="TOTP Configuration"
-          description="Configure the TOTP code validity period (5-300 seconds). Changes affect all queues globally."
-        />
-        <CardBody className="space-y-4">
-          <form onSubmit={submitTotpConfig} className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-              <div className="flex-1 sm:flex sm:items-end sm:gap-4">
-                <div className="flex-1">
-                  <label className="block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                    TOTP Code Validity Period (seconds)
-                  </label>
-                  <Input
-                    type="number"
-                    min={5}
-                    max={300}
-                    value={totpTimePeriod}
-                    onChange={(event) => setTotpTimePeriod(Number(event.target.value))}
-                    placeholder="30"
-                  />
-                </div>
-                <div className="flex items-end gap-2">
-                  <Button type="submit" loading={totpConfigLoading}>
-                    <IconRefreshCw className="h-4 w-4 mr-1.5" />
-                    Save Changes
-                  </Button>
-                  <Button type="button" variant="ghost" onClick={loadTotpConfig} disabled={totpConfigLoading}>
-                    <IconRefreshCw className="h-4 w-4 mr-1.5" />
-                    Refresh
-                  </Button>
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 text-[13px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <IconInfo className="h-4 w-4 shrink-0" />
-              <span>
-                TOTP codes rotate every <strong>{totpTimePeriod} seconds</strong>. Minimum 5 seconds, maximum 300 seconds.
-                Changes apply globally to all queues immediately.
-              </span>
-            </div>
-          </form>
-        </CardBody>
-      </Card>
-    )
+  const handleToggleAdminStatus = async (admin: AdminRecord) => {
+    if (admin.id === currentUser?.id) {
+      notify('You cannot disable your own account', 'error')
+      return
+    }
+    try {
+      setTogglingAdminId(admin.id)
+      await superAdminApi.suspendAdmin(admin.id)
+      const nextStatus = admin.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'
+      setAdmins((current) =>
+        current.map((item) => (item.id === admin.id ? { ...item, status: nextStatus } : item)),
+      )
+      notify(
+        nextStatus === 'ACTIVE' ? `${admin.name} enabled` : `${admin.name} disabled`,
+        'info',
+      )
+    } catch {
+      notify('Failed to update admin status', 'error')
+    } finally {
+      setTogglingAdminId(null)
+    }
   }
 
   return (
@@ -316,14 +319,16 @@ export function AdminPage() {
         title="Admin console"
         description="Keep queues healthy, manage admins and wire up event delivery."
         actions={
-          <Badge tone="violet" dot>
-            {admins.filter((admin) => admin.status === 'ACTIVE').length} active admins
-          </Badge>
+          isSuperAdmin ? (
+            <Badge tone="violet" dot>
+              {admins.filter((admin) => admin.status === 'ACTIVE').length} active admins
+            </Badge>
+          ) : null
         }
       />
 
       <div className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-900">
-        {TABS.map((item) => (
+        {visibleTabs.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -399,7 +404,8 @@ export function AdminPage() {
                             {queue.name}
                           </Link>
                           <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                            {queue.capacity} capacity{queue.queueDate ? ` · ${queue.queueDate}` : ''}{queue.recurring ? ' · Recurring daily' : ''}
+                            {queue.capacity} capacity{queue.queueDate ? ` · ${queue.queueDate}` : ''}
+                            {queue.recurring ? ' · Recurring daily' : ''}
                           </p>
                         </td>
                         <td className="px-3 py-3 text-slate-500 dark:text-slate-400">
@@ -443,28 +449,72 @@ export function AdminPage() {
                     )
                   })}
                 </tbody>
-</table>
+              </table>
             </div>
           </Card>
-          </div>
-        ) : null}
 
-      {/* TOTP Configuration Section */}
-      {tab === 'queues' && isSuperAdmin ? (
-        <Card>
-          <CardHeader
-            title="TOTP Configuration"
-            description="Configure the TOTP code validity period (5-300 seconds). Changes affect all queues globally."
-          />
-          <TotpConfigSection />
-        </Card>
+          {isSuperAdmin ? (
+            <Card>
+              <CardHeader
+                title="TOTP Configuration"
+                description="Configure the TOTP code validity period (5–300 seconds). Changes affect all queues globally."
+              />
+              <CardBody className="space-y-4">
+                <form onSubmit={submitTotpConfig} className="space-y-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="flex-1">
+                      <label
+                        htmlFor="totp-period"
+                        className="mb-1.5 block text-[13px] font-medium text-slate-700 dark:text-slate-300"
+                      >
+                        TOTP Code Validity Period (seconds)
+                      </label>
+                      <Input
+                        id="totp-period"
+                        type="number"
+                        min={5}
+                        max={300}
+                        step={1}
+                        value={totpInput}
+                        disabled={totpFetching || totpSaving}
+                        onChange={(event) => setTotpInput(event.target.value)}
+                        placeholder="30"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button type="submit" loading={totpSaving} disabled={totpFetching}>
+                        Save Changes
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => void loadTotpConfig()}
+                        disabled={totpFetching || totpSaving}
+                        leftIcon={<IconRefreshCw className={cn('h-4 w-4', totpFetching && 'animate-spin')} />}
+                      >
+                        Refresh
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 border-t border-slate-100 pt-3 text-[13px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <IconInfo className="h-4 w-4 shrink-0" />
+                    <span>
+                      TOTP codes currently rotate every <strong>{savedTotpPeriod} seconds</strong>. Minimum 5 seconds,
+                      maximum 300 seconds. Changes apply globally to all queues immediately.
+                    </span>
+                  </div>
+                </form>
+              </CardBody>
+            </Card>
+          ) : null}
+        </div>
       ) : null}
 
       {tab === 'admins' && isSuperAdmin ? (
         <Card>
           <CardHeader
             title="Admin management"
-            description="Promote, suspend or remove admins."
+            description="View all admins and quickly enable, disable, or reset their access."
             action={
               <Button size="sm" leftIcon={<IconPlus className="h-3.5 w-3.5" />} onClick={() => setInviteOpen(true)}>
                 Invite admin
@@ -472,32 +522,48 @@ export function AdminPage() {
             }
           />
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left">
+            <table className="w-full min-w-[760px] text-left">
               <thead>
                 <tr className="border-y border-slate-100 bg-slate-50/80 text-[10.5px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                   <th className="px-5 py-2.5 font-semibold">Admin</th>
                   <th className="px-3 py-2.5 font-semibold">Role</th>
-                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                  <th className="px-3 py-2.5 font-semibold">Access</th>
                   <th className="px-3 py-2.5 font-semibold">Device</th>
                   <th className="px-3 py-2.5 font-semibold">Last active</th>
                   <th className="px-5 py-2.5 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {admins.length === 0 ? (
+                {adminsLoading ? (
                   <tr>
-                    <td colSpan={5} className="px-5 py-12 text-center text-slate-500 dark:text-slate-400">
+                    <td colSpan={6} className="px-5 py-12 text-center text-slate-500 dark:text-slate-400">
+                      Loading admins...
+                    </td>
+                  </tr>
+                ) : admins.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-12 text-center text-slate-500 dark:text-slate-400">
                       No admins found. Invite an admin to get started.
                     </td>
                   </tr>
                 ) : (
-                  admins.map((admin) => (
+                  admins.map((admin) => {
+                    const isActive = admin.status === 'ACTIVE'
+                    const isSelf = admin.id === currentUser?.id
+                    const isBusy = togglingAdminId === admin.id
+
+                    return (
                       <tr key={admin.id} className="text-[13px] hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                         <td className="px-5 py-3">
                           <div className="flex items-center gap-2.5">
                             <Avatar name={admin.name} size="sm" />
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-slate-900 dark:text-white">{admin.name}</p>
+                              <p className="truncate font-medium text-slate-900 dark:text-white">
+                                {admin.name}
+                                {isSelf ? (
+                                  <span className="ml-1.5 text-[11px] font-normal text-slate-400">(You)</span>
+                                ) : null}
+                              </p>
                               <p className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">{admin.email}</p>
                             </div>
                           </div>
@@ -508,15 +574,38 @@ export function AdminPage() {
                           </Badge>
                         </td>
                         <td className="px-3 py-3">
-                          <Badge tone={admin.status === 'ACTIVE' ? 'success' : 'warning'} dot>
-                            {admin.status === 'ACTIVE' ? 'Active' : 'Suspended'}
-                          </Badge>
+                          <button
+                            type="button"
+                            disabled={isSelf || isBusy}
+                            onClick={() => void handleToggleAdminStatus(admin)}
+                            title={
+                              isSelf
+                                ? 'Cannot disable your own account'
+                                : isActive
+                                  ? `Click to disable ${admin.name}`
+                                  : `Click to enable ${admin.name}`
+                            }
+                            className={cn(
+                              'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors',
+                              isActive
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300 dark:hover:bg-emerald-500/20'
+                                : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20',
+                              (isSelf || isBusy) && 'cursor-not-allowed opacity-60',
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'h-1.5 w-1.5 rounded-full',
+                                isActive ? 'bg-emerald-500' : 'bg-rose-500',
+                              )}
+                            />
+                            {isBusy ? 'Updating...' : isActive ? 'Enabled · Disable' : 'Disabled · Enable'}
+                          </button>
                         </td>
-                        <td className="px-3 py-3 text-slate-500 dark:text-slate-400">{timeAgo(admin.lastActive)}</td>
                         <td className="px-3 py-3">
                           {admin.hasBoundDevice ? (
                             <div className="flex flex-col gap-0.5">
-                              <Badge tone="success" className="text-[10px]">
+                              <Badge tone="success" className="w-fit text-[10px]">
                                 {admin.deviceName ?? 'Bound'}
                               </Badge>
                               <span className="text-[10px] text-slate-400 dark:text-slate-500">
@@ -529,33 +618,11 @@ export function AdminPage() {
                             </Badge>
                           )}
                         </td>
+                        <td className="px-3 py-3 text-slate-500 dark:text-slate-400">
+                          {admin.lastActive ? timeAgo(admin.lastActive) : '—'}
+                        </td>
                         <td className="px-5 py-3">
-                          {isSuperAdmin ? (
-                            <div className="flex items-center justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={async () => {
-                                try {
-                                  await superAdminApi.suspendAdmin(admin.id)
-                                  setAdmins((current) =>
-                                    current.map((item) =>
-                                      item.id === admin.id
-                                        ? { ...item, status: item.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' }
-                                        : item,
-                                    ),
-                                  )
-                                  notify(
-                                    admin.status === 'ACTIVE' ? `${admin.name} suspended` : `${admin.name} reactivated`,
-                                    'info',
-                                  )
-                                } catch {
-                                  notify('Failed to update admin status', 'error')
-                                }
-                              }}
-                            >
-                              {admin.status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}
-                            </Button>
+                          <div className="flex items-center justify-end gap-1">
                             {admin.hasBoundDevice ? (
                               <Button
                                 size="icon"
@@ -581,43 +648,36 @@ export function AdminPage() {
                                 <IconRotateCw className="h-4 w-4" />
                               </Button>
                             ) : null}
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8 text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
-                              aria-label={`Remove ${admin.name}`}
-                              onClick={async () => {
-                                try {
-                                  await superAdminApi.deleteAdmin(admin.id)
-                                  setAdmins((current) => current.filter((item) => item.id !== admin.id))
-                                  notify(`${admin.name} removed`, 'info')
-                                } catch {
-                                  notify('Failed to delete admin', 'error')
-                                }
-                              }}
-                            >
-                              <IconTrash className="h-4 w-4" />
-                            </Button>
-                            </div>
-                          ) : (
-                            <span className="text-[11.5px] text-slate-400 dark:text-slate-500">—</span>
-                          )}
+                            {!isSelf ? (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
+                                aria-label={`Remove ${admin.name}`}
+                                onClick={async () => {
+                                  try {
+                                    await superAdminApi.deleteAdmin(admin.id)
+                                    setAdmins((current) => current.filter((item) => item.id !== admin.id))
+                                    notify(`${admin.name} removed`, 'info')
+                                  } catch {
+                                    notify('Failed to delete admin', 'error')
+                                  }
+                                }}
+                              >
+                                <IconTrash className="h-4 w-4" />
+                              </Button>
+                            ) : null}
+                          </div>
                         </td>
                       </tr>
-                    ))
-                  )}
-</tbody>
-              </table>
+                    )
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
         </Card>
-      ) : (
-        <Card>
-          <CardHeader title="Admin management" description="Restricted to Super Admins." />
-          <div className="py-12 text-center text-slate-500 dark:text-slate-400">
-            Admin management is restricted to Super Admins.
-          </div>
-        </Card>
-      )}
+      ) : null}
 
       {tab === 'webhooks' ? (
         <div className="space-y-4">
@@ -846,12 +906,23 @@ export function AdminPage() {
 
       <Modal
         open={capacityOpen}
-        onClose={() => { setCapacityOpen(false); setCapacityQueue(null); setCapacityValue(''); }}
+        onClose={() => {
+          setCapacityOpen(false)
+          setCapacityQueue(null)
+          setCapacityValue('')
+        }}
         title="Update queue capacity"
         description="Set the maximum number of people allowed in this queue."
         footer={
           <>
-            <Button variant="ghost" onClick={() => { setCapacityOpen(false); setCapacityQueue(null); setCapacityValue(''); }}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setCapacityOpen(false)
+                setCapacityQueue(null)
+                setCapacityValue('')
+              }}
+            >
               Cancel
             </Button>
             <Button onClick={submitCapacity}>Save capacity</Button>
@@ -869,25 +940,36 @@ export function AdminPage() {
             onChange={(event) => setCapacityValue(event.target.value)}
             required
           />
-          {capacityQueue && (
+          {capacityQueue ? (
             <p className="text-[13px] text-slate-500 dark:text-slate-400">
               Current capacity: <span className="font-medium">{capacityQueue.capacity}</span>
             </p>
-          )}
+          ) : null}
         </form>
       </Modal>
 
       <Modal
         open={deleteOpen}
-        onClose={() => { setDeleteOpen(false); setDeleteQueueId(null); }}
+        onClose={() => {
+          setDeleteOpen(false)
+          setDeleteQueueId(null)
+        }}
         title="Delete queue"
         description="This action cannot be undone. All queue data will be permanently removed."
         footer={
           <>
-            <Button variant="ghost" onClick={() => { setDeleteOpen(false); setDeleteQueueId(null); }}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDeleteOpen(false)
+                setDeleteQueueId(null)
+              }}
+            >
               Cancel
             </Button>
-            <Button variant="danger" onClick={submitDelete}>Delete queue</Button>
+            <Button variant="danger" onClick={submitDelete}>
+              Delete queue
+            </Button>
           </>
         }
       >
