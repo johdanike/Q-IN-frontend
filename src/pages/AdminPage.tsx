@@ -107,23 +107,35 @@ export function AdminPage() {
   }, [hydrateFromBackend])
 
   useEffect(() => {
+    let cancelled = false
     webhooksApi
       .getAll()
       .then((data) => {
-        setWebhooks(
-          data.map((w) => ({
-            id: w.id,
-            endpoint: w.url,
-            events: w.events,
-            active: w.active,
-            deliveries: 0,
-            failures: 0,
-            createdAt: w.createdAt,
-          })),
-        )
+        if (!cancelled) {
+          setWebhooks(
+            data.map((w) => ({
+              id: w.id,
+              endpoint: w.url,
+              events: w.events,
+              active: w.active,
+              deliveries: 0,
+              failures: 0,
+              createdAt: w.createdAt,
+            })),
+          )
+        }
       })
-      .catch(() => {})
-      .finally(() => setWebhooksLoading(false))
+      .catch((error) => {
+        if (!cancelled) {
+          notify(error instanceof Error ? error.message : 'Failed to load webhooks', 'error')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setWebhooksLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -135,7 +147,11 @@ export function AdminPage() {
       .then((data) => {
         if (!cancelled) setAdmins(data)
       })
-      .catch(() => {})
+      .catch((error) => {
+        if (!cancelled) {
+          notify(error instanceof Error ? error.message : 'Failed to load admins', 'error')
+        }
+      })
       .finally(() => {
         if (!cancelled) setAdminsLoading(false)
       })
