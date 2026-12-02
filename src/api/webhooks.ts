@@ -107,4 +107,8 @@ export const webhooksApi = {
     const query = new URLSearchParams({ page: page.toString(), size: size.toString() }).toString()
     return api.get<DeliveriesResponse>(`${API_ENDPOINTS.webhooks.deliveries(id)}?${query}`)
   },
+
+  async generic(source: string, payload: unknown): Promise<unknown> {
+    return api.post<unknown>(API_ENDPOINTS.webhooks.generic(source), payload)
+  },
 }

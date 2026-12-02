@@ -69,8 +69,11 @@ export function AdminPage() {
   const [webhooks, setWebhooks] = useState<WebhookRecord[]>([])
   const [webhooksLoading, setWebhooksLoading] = useState(true)
   const [inviteOpen, setInviteOpen] = useState(false)
-  const [invite, setInvite] = useState<{ email: string; role: Role }>({ email: '', role: 'ADMIN' })
+  const [invite, setInvite] = useState<{ firstName: string; lastName: string; email: string; role: Role; gender: 'MALE' | 'FEMALE'; phoneNumber: string }>({ firstName: '', lastName: '', email: '', role: 'ADMIN', gender: 'MALE', phoneNumber: '' })
   const [inviteError, setInviteError] = useState<string | null>(null)
+  const [promoteOpen, setPromoteOpen] = useState(false)
+  const [promoteAdminId, setPromoteAdminId] = useState<string | null>(null)
+  const [promoteError, setPromoteError] = useState<string | null>(null)
   const [webhookOpen, setWebhookOpen] = useState(false)
   const [webhookForm, setWebhookForm] = useState({ endpoint: '', events: ['queue.opened'] })
   const [capacityOpen, setCapacityOpen] = useState(false)
@@ -171,28 +174,70 @@ export function AdminPage() {
     0,
   )
 
-  const submitInvite = (event: React.FormEvent) => {
+  const submitInvite = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(invite.email)) {
       setInviteError('Enter a valid email address.')
       return
     }
-    const name = invite.email.split('@')[0].replace(/[._-]/g, ' ')
-    setAdmins((current) => [
-      {
-        id: `adm_${Date.now()}`,
-        name: name.replace(/\b\w/g, (char) => char.toUpperCase()),
+    if (!invite.firstName.trim() || !invite.lastName.trim()) {
+      setInviteError('Please enter both first and last name.')
+      return
+    }
+    if (!invite.phoneNumber.trim()) {
+      setInviteError('Please enter a phone number.')
+      return
+    }
+    try {
+      const userName = invite.email.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '')
+      const tempPin = Math.floor(1000 + Math.random() * 9000).toString()
+      await superAdminApi.createAdmin({
+        firstName: invite.firstName.trim(),
+        lastName: invite.lastName.trim(),
+        userName: userName || invite.email.split('@')[0].toLowerCase(),
         email: invite.email.toLowerCase(),
-        role: invite.role,
-        status: 'ACTIVE',
-        lastActive: new Date().toISOString(),
-      },
-      ...current,
-    ])
-    notify('Admin invitation sent')
-    setInviteOpen(false)
-    setInvite({ email: '', role: 'ADMIN' })
-    setInviteError(null)
+        tempPin,
+        gender: invite.gender,
+        phoneNumber: invite.phoneNumber.trim(),
+        whatsappNumber: invite.phoneNumber.trim(),
+      })
+      notify('Admin invited successfully')
+      setInviteOpen(false)
+      setInvite({ firstName: '', lastName: '', email: '', role: 'ADMIN', gender: 'MALE', phoneNumber: '' })
+      setInviteError(null)
+      // Refresh admins list from backend
+      if (isSuperAdmin) {
+        setAdminsLoading(true)
+        try {
+          const data = await superAdminApi.getAdmins()
+          setAdmins(data)
+        } finally {
+          setAdminsLoading(false)
+        }
+      }
+    } catch (error) {
+      setInviteError(error instanceof Error ? error.message : 'Failed to send invitation.')
+    }
+  }
+
+  const handlePromoteAdmin = async () => {
+    if (!promoteAdminId) return
+    try {
+      const admin = admins.find((a) => a.id === promoteAdminId)
+      if (!admin) return
+      await superAdminApi.promoteAdmin(admin.email)
+      setAdmins((current) =>
+        current.map((item) =>
+          item.id === promoteAdminId ? { ...item, role: 'SUPER_ADMIN' } : item,
+        ),
+      )
+      notify(`${admin.name} promoted to super admin`, 'success')
+      setPromoteOpen(false)
+      setPromoteAdminId(null)
+      setPromoteError(null)
+    } catch (error) {
+      setPromoteError(error instanceof Error ? error.message : 'Failed to promote admin.')
+    }
   }
 
   const submitWebhook = (event: React.FormEvent) => {
@@ -296,8 +341,13 @@ export function AdminPage() {
     }
     try {
       setTogglingAdminId(admin.id)
-      await superAdminApi.suspendAdmin(admin.id)
-      const nextStatus = admin.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'
+      const isActive = admin.status === 'ACTIVE'
+      if (isActive) {
+        await superAdminApi.suspendAdmin(admin.id)
+      } else {
+        await superAdminApi.activateAdmin(admin.id)
+      }
+      const nextStatus = isActive ? 'SUSPENDED' : 'ACTIVE'
       setAdmins((current) =>
         current.map((item) => (item.id === admin.id ? { ...item, status: nextStatus } : item)),
       )
@@ -667,6 +717,21 @@ export function AdminPage() {
                                 <IconTrash className="h-4 w-4" />
                               </Button>
                             ) : null}
+                            {isSuperAdmin && !isSelf && admin.role !== 'SUPER_ADMIN' ? (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-violet-500 hover:bg-violet-50 hover:text-violet-600 dark:hover:bg-violet-500/10"
+                                disabled={togglingAdminId !== null}
+                                aria-label={`Promote ${admin.name} to super admin`}
+                                onClick={() => {
+                                  setPromoteAdminId(admin.id)
+                                  setPromoteOpen(true)
+                                }}
+                              >
+                                <IconShield className="h-4 w-4" />
+                              </Button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
@@ -820,6 +885,24 @@ export function AdminPage() {
         }
       >
         <form onSubmit={submitInvite} className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <Input
+              label="First name"
+              name="invite-first-name"
+              placeholder="Ada"
+              value={invite.firstName}
+              onChange={(event) => setInvite({ ...invite, firstName: event.target.value })}
+              required
+            />
+            <Input
+              label="Last name"
+              name="invite-last-name"
+              placeholder="Okafor"
+              value={invite.lastName}
+              onChange={(event) => setInvite({ ...invite, lastName: event.target.value })}
+              required
+            />
+          </div>
           <Input
             label="Email address"
             name="invite-email"
@@ -827,20 +910,65 @@ export function AdminPage() {
             placeholder="colleague@example.com"
             value={invite.email}
             onChange={(event) => setInvite({ ...invite, email: event.target.value })}
+            required
           />
-          <Select
-            label="Role"
-            name="invite-role"
-            value={invite.role}
-            onChange={(event) => setInvite({ ...invite, role: event.target.value as Role })}
-          >
-            <option value="ADMIN">Admin</option>
-            {isSuperAdmin ? <option value="SUPER_ADMIN">Super admin</option> : null}
-          </Select>
+          <Input
+            label="Phone number"
+            name="invite-phone"
+            type="tel"
+            placeholder="+234..."
+            value={invite.phoneNumber}
+            onChange={(event) => setInvite({ ...invite, phoneNumber: event.target.value })}
+            required
+          />
+          <div className="grid grid-cols-2 gap-4">
+            <Select
+              label="Role"
+              name="invite-role"
+              value={invite.role}
+              onChange={(event) => setInvite({ ...invite, role: event.target.value as Role })}
+            >
+              <option value="ADMIN">Admin</option>
+              {isSuperAdmin ? <option value="SUPER_ADMIN">Super admin</option> : null}
+            </Select>
+            <Select
+              label="Gender"
+              name="invite-gender"
+              value={invite.gender}
+              onChange={(event) => setInvite({ ...invite, gender: event.target.value as 'MALE' | 'FEMALE' })}
+            >
+              <option value="MALE">Male</option>
+              <option value="FEMALE">Female</option>
+            </Select>
+          </div>
           {inviteError ? (
             <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{inviteError}</p>
           ) : null}
         </form>
+      </Modal>
+
+      <Modal
+        open={promoteOpen}
+        onClose={() => setPromoteOpen(false)}
+        title="Promote to super admin"
+        description="This will grant full super admin privileges across all queues and admin settings."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPromoteOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handlePromoteAdmin} loading={togglingAdminId !== null}>
+              Promote
+            </Button>
+          </>
+        }
+      >
+        <p className="text-slate-600 dark:text-slate-400">
+          Promote this admin to super admin? They will be able to manage all admins, queues, and webhooks.
+        </p>
+        {promoteError ? (
+          <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{promoteError}</p>
+        ) : null}
       </Modal>
 
       <Modal

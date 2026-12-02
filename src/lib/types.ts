@@ -84,6 +84,40 @@ export interface AdminRecord {
   deviceName?: string | null
   /** ISO timestamp when the device was bound. */
   deviceBoundAt?: string | null
+  /** Admin's first name */
+  firstName?: string
+  /** Admin's last name */
+  lastName?: string
+  /** Admin's username */
+  username?: string
+  /** Admin's userName (backend field) */
+  userName?: string
+  /** Admin's phone number */
+  phoneNumber?: string
+  /** Admin's WhatsApp number */
+  whatsAppNumber?: string | null
+  /** Admin's gender */
+  gender?: 'MALE' | 'FEMALE'
+  /** Whether the admin is active */
+  active?: boolean
+  /** Whether the admin is verified */
+  verified?: boolean
+  /** Whether the admin is currently logged in */
+  loggedIn?: boolean
+  /** Whether the admin is in a queue */
+  inQueue?: boolean
+  /** Whether the admin is checked in */
+  checkedIn?: boolean
+  /** Admin's position in queue */
+  numberInQueue?: number
+  /** Admin's profile picture URL */
+  profilePictureUrl?: string
+  /** Admin's cohort ID */
+  cohortId?: string
+  /** Admin's cohort name */
+  cohortName?: string
+  /** Admin's creation timestamp */
+  createdAt?: string
 }
 
 export interface WebhookRecord {

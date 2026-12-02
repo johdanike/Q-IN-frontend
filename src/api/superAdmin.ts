@@ -1,5 +1,6 @@
 import { api } from './client'
 import { API_ENDPOINTS } from './config'
+import type { AdminRecord } from '../lib/types'
 
 export interface SuperAdminLoginRequest {
   userIdentifier: string
@@ -25,42 +26,42 @@ export interface CreateAdminRequest {
   whatsappNumber: string
 }
 
-export interface AdminRecord {
-  id: string
-  name: string
+export interface PromoteUserRequest {
   email: string
-  role: 'ADMIN' | 'SUPER_ADMIN'
-  status: 'ACTIVE' | 'SUSPENDED'
-  lastActive: string
 }
 
 export const superAdminApi = {
-  async login(credentials: SuperAdminLoginRequest): Promise<SuperAdminLoginResponse> {
-    return api.post<SuperAdminLoginResponse>(API_ENDPOINTS.superAdmin.login, credentials, false)
+  async login(credentials: { userIdentifier: string; pin: string }): Promise<{ accessToken: string; refreshToken: string; userId: string; role: string; message: string }> {
+    return api.post(API_ENDPOINTS.superAdmin.login, credentials, false)
   },
 
   async getAdmins(): Promise<AdminRecord[]> {
-    return api.get<AdminRecord[]>(API_ENDPOINTS.superAdmin.admins)
+    const response = await api.get<AdminRecord[]>(API_ENDPOINTS.superAdmin.admins)
+    return response || []
   },
 
   async createAdmin(data: CreateAdminRequest): Promise<void> {
-    return api.post<void>(API_ENDPOINTS.superAdmin.createAdmin, data)
+    await api.post(API_ENDPOINTS.superAdmin.createAdmin, data)
   },
 
   async promoteAdmin(email: string): Promise<void> {
     const query = new URLSearchParams({ email }).toString()
-    return api.post<void>(`${API_ENDPOINTS.superAdmin.promoteAdmin}?${query}`)
+    await api.post(`${API_ENDPOINTS.superAdmin.promoteAdmin}?${query}`)
   },
 
   async suspendAdmin(id: string): Promise<void> {
-    return api.patch<void>(API_ENDPOINTS.superAdmin.suspendAdmin(id))
+    await api.patch(API_ENDPOINTS.superAdmin.suspendAdmin(id))
+  },
+
+  async activateAdmin(id: string): Promise<void> {
+    await api.patch(API_ENDPOINTS.superAdmin.activateAdmin(id))
   },
 
   async deleteAdmin(id: string): Promise<void> {
-    return api.delete<void>(API_ENDPOINTS.superAdmin.deleteAdmin(id))
+    await api.delete(API_ENDPOINTS.superAdmin.deleteAdmin(id))
   },
 
   async resetDevice(id: string): Promise<void> {
-    return api.post<void>(API_ENDPOINTS.superAdmin.resetDevice(id))
+    await api.post(API_ENDPOINTS.superAdmin.resetDevice(id))
   },
 }
