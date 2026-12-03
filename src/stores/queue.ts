@@ -247,8 +247,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       persist({ cohorts: get().cohorts, queues: mapped, activeTicket: get().activeTicket })
       console.log('[hydrateFromBackend] Synced', mapped.length, 'queues')
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to sync queues'
       console.error('[hydrateFromBackend] Failed to sync queues:', error)
-      // Backend unreachable — keep whatever local state exists.
+      useNotificationStore.getState().push('Queues failed to load', message, 'SYSTEM')
     }
   },
 
@@ -275,7 +276,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       persist({ cohorts: get().cohorts, queues: mapped, activeTicket: get().activeTicket })
       console.log('[hydrateTodayQueues] Synced', mapped.length, "today's queues")
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to sync today queues'
       console.error('[hydrateTodayQueues] Failed to sync today queues:', error)
+      useNotificationStore.getState().push('Queues failed to load', message, 'SYSTEM')
     }
   },
 

@@ -23,7 +23,7 @@ export function AppShell() {
     const hydrate = () => void useQueueStore.getState()[isAdmin ? 'hydrateFromBackend' : 'hydrateTodayQueues']()
     hydrate()
     window.addEventListener('focus', hydrate)
-    const id = window.setInterval(hydrate, 30000)
+    const id = window.setInterval(hydrate, 10000)
     return () => {
       window.removeEventListener('focus', hydrate)
       window.clearInterval(id)

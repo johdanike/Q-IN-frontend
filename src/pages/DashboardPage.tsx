@@ -23,10 +23,31 @@ export function DashboardPage() {
   const cohorts = useQueueStore((state) => state.cohorts)
   const activeTicket = useQueueStore((state) => state.activeTicket)
   const leaveQueue = useQueueStore((state) => state.leaveQueue)
+  const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
+  const hydrateTodayQueues = useQueueStore((state) => state.hydrateTodayQueues)
   const notifications = useNotificationStore((state) => state.items)
   const notify = useUiStore((state) => state.notify)
 
   const [date] = useState(() => new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))
+
+  // Hydrate queues from backend on mount and when regaining focus
+  useEffect(() => {
+    const hydrate = async () => {
+      try {
+        // Admins see all queues; members see today's open queues
+        await hydrateTodayQueues()
+      } catch {
+        // Fall through — local state may still have cached queues
+      }
+    }
+    void hydrate()
+    window.addEventListener('focus', hydrate)
+    const id = window.setInterval(hydrate, 10000)
+    return () => {
+      window.removeEventListener('focus', hydrate)
+      window.clearInterval(id)
+    }
+  }, [hydrateTodayQueues])
 
   // Index cohorts by id once: O(n) instead of O(n*m) per render
   const cohortById = useMemo(() => new Map(cohorts.map((c) => [c.id, c])), [cohorts])

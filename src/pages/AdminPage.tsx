@@ -98,7 +98,7 @@ export function AdminPage() {
   useEffect(() => {
     const hydrate = () => void hydrateFromBackend()
     hydrate()
-    const id = window.setInterval(hydrate, 15000)
+    const id = window.setInterval(hydrate, 5000)
     window.addEventListener('focus', hydrate)
     return () => {
       window.clearInterval(id)

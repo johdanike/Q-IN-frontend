@@ -39,9 +39,21 @@ export function QueuesPage() {
   const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
   const today = new Date().toISOString().slice(0, 10)
   const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
+  const hydrateTodayQueues = useQueueStore((state) => state.hydrateTodayQueues)
   const userName = user?.name
 
-  useEffect(() => { void hydrateFromBackend() }, [hydrateFromBackend])
+  useEffect(() => {
+    const hydrate = async () => {
+      try {
+        // Admins sync all queues; members sync today's open queues
+        await (canManage ? hydrateFromBackend() : hydrateTodayQueues())
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to load queues'
+        notify('Queues failed to load', message, 'SYSTEM')
+      }
+    }
+    void hydrate()
+  }, [hydrateFromBackend, hydrateTodayQueues, canManage, notify])
 
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(params)
