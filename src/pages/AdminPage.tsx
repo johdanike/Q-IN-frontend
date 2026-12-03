@@ -359,11 +359,8 @@ export function AdminPage() {
     try {
       setTogglingAdminId(admin.id)
       const isActive = admin.status === 'ACTIVE'
-      if (isActive) {
-        await superAdminApi.suspendAdmin(admin.id)
-      } else {
-        await superAdminApi.activateAdmin(admin.id)
-      }
+      // Backend uses a single PATCH /suspend that toggles active status
+      await superAdminApi.suspendAdmin(admin.id)
       const nextStatus = isActive ? 'SUSPENDED' : 'ACTIVE'
       setAdmins((current) =>
         current.map((item) => (item.id === admin.id ? { ...item, status: nextStatus, active: nextStatus === 'ACTIVE' } : item)),

@@ -66,10 +66,6 @@ export const superAdminApi = {
     await api.patch(API_ENDPOINTS.superAdmin.suspendAdmin(id))
   },
 
-  async activateAdmin(id: string): Promise<void> {
-    await api.patch(API_ENDPOINTS.superAdmin.activateAdmin(id))
-  },
-
   async deleteAdmin(id: string): Promise<void> {
     await api.delete(API_ENDPOINTS.superAdmin.deleteAdmin(id))
   },

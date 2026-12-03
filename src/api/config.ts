@@ -67,7 +67,6 @@ export const API_ENDPOINTS = {
     admins: '/api/v1/super-admin/admins',
     promoteAdmin: '/api/v1/super-admin/admins/promote',
     suspendAdmin: (id: string) => `/api/v1/super-admin/admins/${id}/suspend`,
-    activateAdmin: (id: string) => `/api/v1/super-admin/admins/${id}/activate`,
     deleteAdmin: (id: string) => `/api/v1/super-admin/admins/${id}`,
     resetDevice: (id: string) => `/api/v1/admin/users/${id}/reset-device`,
   },
