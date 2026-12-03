@@ -36,8 +36,15 @@ export const superAdminApi = {
   },
 
   async getAdmins(): Promise<AdminRecord[]> {
-    const response = await api.get<AdminRecord[]>(API_ENDPOINTS.superAdmin.admins)
-    return response || []
+    const response = await api.get<unknown>(API_ENDPOINTS.superAdmin.admins)
+    if (Array.isArray(response)) return response as AdminRecord[]
+    // Handle nested wrappers like { admins: [...] } or { data: [...] }
+    if (response && typeof response === 'object') {
+      const obj = response as Record<string, unknown>
+      if (Array.isArray(obj.admins)) return obj.admins as AdminRecord[]
+      if (Array.isArray(obj.data)) return obj.data as AdminRecord[]
+    }
+    return []
   },
 
   async createAdmin(data: CreateAdminRequest): Promise<void> {

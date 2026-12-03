@@ -145,7 +145,7 @@ export function AdminPage() {
     superAdminApi
       .getAdmins()
       .then((data) => {
-        if (!cancelled) setAdmins(data)
+        if (!cancelled) setAdmins(Array.isArray(data) ? data : [])
       })
       .catch((error) => {
         if (!cancelled) {
@@ -351,6 +351,7 @@ export function AdminPage() {
   }
 
   const handleToggleAdminStatus = async (admin: AdminRecord) => {
+    if (!admin || !admin.id) return
     if (admin.id === currentUser?.id) {
       notify('You cannot disable your own account', 'error')
       return
@@ -387,7 +388,7 @@ export function AdminPage() {
         actions={
           isSuperAdmin ? (
             <Badge tone="violet" dot>
-              {admins.filter((admin) => admin.status === 'ACTIVE').length} active admins
+              {Array.isArray(admins) ? admins.filter((admin) => admin.status === 'ACTIVE').length : 0} active admins
             </Badge>
           ) : null
         }
@@ -606,7 +607,7 @@ export function AdminPage() {
                       Loading admins...
                     </td>
                   </tr>
-                ) : admins.length === 0 ? (
+                ) : !Array.isArray(admins) || admins.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-5 py-12 text-center text-slate-500 dark:text-slate-400">
                       No admins found. Invite an admin to get started.
