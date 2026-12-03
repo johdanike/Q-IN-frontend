@@ -247,7 +247,7 @@ export function AdminPage() {
           item.id === promoteAdminId ? { ...item, role: 'SUPER_ADMIN' } : item,
         ),
       )
-      notify(`${admin.name} promoted to super admin`, 'success')
+      notify(`${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} promoted to super admin`, 'success')
       setPromoteOpen(false)
       setPromoteAdminId(null)
       setPromoteError(null)
@@ -366,10 +366,10 @@ export function AdminPage() {
       }
       const nextStatus = isActive ? 'SUSPENDED' : 'ACTIVE'
       setAdmins((current) =>
-        current.map((item) => (item.id === admin.id ? { ...item, status: nextStatus } : item)),
+        current.map((item) => (item.id === admin.id ? { ...item, status: nextStatus, active: nextStatus === 'ACTIVE' } : item)),
       )
       notify(
-        nextStatus === 'ACTIVE' ? `${admin.name} enabled` : `${admin.name} disabled`,
+        nextStatus === 'ACTIVE' ? `${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} enabled` : `${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} disabled`,
         'info',
       )
     } catch {
@@ -618,15 +618,16 @@ export function AdminPage() {
                     const isActive = admin.status === 'ACTIVE'
                     const isSelf = admin.id === currentUser?.id
                     const isBusy = togglingAdminId === admin.id
+                    const displayName = [admin.firstName, admin.lastName].filter(Boolean).join(' ') || admin.username || admin.userName || admin.email || 'Unknown'
 
                     return (
                       <tr key={admin.id} className="text-[13px] hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                         <td className="px-5 py-3">
                           <div className="flex items-center gap-2.5">
-                            <Avatar name={admin.name} size="sm" />
+                            <Avatar name={displayName} size="sm" />
                             <div className="min-w-0">
                               <p className="truncate font-medium text-slate-900 dark:text-white">
-                                {admin.name}
+                                {displayName}
                                 {isSelf ? (
                                   <span className="ml-1.5 text-[11px] font-normal text-slate-400">(You)</span>
                                 ) : null}
@@ -649,8 +650,8 @@ export function AdminPage() {
                               isSelf
                                 ? 'Cannot disable your own account'
                                 : isActive
-                                  ? `Click to disable ${admin.name}`
-                                  : `Click to enable ${admin.name}`
+                                  ? `Click to disable ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`
+                                  : `Click to enable ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`
                             }
                             className={cn(
                               'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors',
@@ -695,7 +696,7 @@ export function AdminPage() {
                                 size="icon"
                                 variant="ghost"
                                 className="h-8 w-8 text-amber-500 hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-500/10"
-                                aria-label={`Reset device for ${admin.name}`}
+                                aria-label={`Reset device for ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`}
                                 onClick={async () => {
                                   try {
                                     await superAdminApi.resetDevice(admin.id)
@@ -706,7 +707,7 @@ export function AdminPage() {
                                           : item,
                                       ),
                                     )
-                                    notify(`Device binding reset for ${admin.name}`, 'success')
+                                    notify(`Device binding reset for ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`, 'success')
                                   } catch {
                                     notify('Failed to reset device', 'error')
                                   }
@@ -720,12 +721,12 @@ export function AdminPage() {
                                 size="icon"
                                 variant="ghost"
                                 className="h-8 w-8 text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
-                                aria-label={`Remove ${admin.name}`}
+                                aria-label={`Remove ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`}
                                 onClick={async () => {
                                   try {
                                     await superAdminApi.deleteAdmin(admin.id)
                                     setAdmins((current) => current.filter((item) => item.id !== admin.id))
-                                    notify(`${admin.name} removed`, 'info')
+                                    notify(`${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} removed`, 'info')
                                   } catch {
                                     notify('Failed to delete admin', 'error')
                                   }
@@ -740,7 +741,7 @@ export function AdminPage() {
                                 variant="ghost"
                                 className="h-8 w-8 text-violet-500 hover:bg-violet-50 hover:text-violet-600 dark:hover:bg-violet-500/10"
                                 disabled={togglingAdminId !== null}
-                                aria-label={`Promote ${admin.name} to super admin`}
+                                aria-label={`Promote ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} to super admin`}
                                 onClick={() => {
                                   setPromoteAdminId(admin.id)
                                   setPromoteOpen(true)

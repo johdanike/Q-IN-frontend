@@ -73,7 +73,7 @@ export interface AppNotification {
 
 export interface AdminRecord {
   id: string
-  name: string
+  name?: string
   email: string
   role: Role
   status: 'ACTIVE' | 'SUSPENDED'
