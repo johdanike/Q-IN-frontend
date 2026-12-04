@@ -24,6 +24,7 @@ import {
   IconUsers,
   IconActivity,
 } from '../components/icons'
+import { ErrorBoundary } from '../components/ErrorBoundary'
 import { cn, formatTime, formatWait, joinUrl, timeAgo, waitMinutes } from '../lib/utils'
 import { useAuthStore } from '../stores/auth'
 import {
@@ -272,25 +273,25 @@ export function QueueDetailPage() {
       </button>
 
       <PageHeader
-        eyebrow={queue.queueDate ? `${queue.queueDate}${queue.recurring ? ' · Recurring daily' : ''}` : cohort?.name}
-        title={queue.name}
-        description={queue.description}
+        eyebrow={(queue.queueDate || '') ? `${queue.queueDate}${(queue.recurring ?? false) ? ' · Recurring daily' : ''}` : cohort?.name}
+        title={queue.name || 'Unknown Queue'}
+        description={queue.description || ''}
         actions={
           <>
-            <Badge tone={queue.isOpen ? 'success' : 'neutral'} dot>
-              {queue.isOpen ? 'Open' : 'Closed'}
+            <Badge tone={(queue.isOpen ?? false) ? 'success' : 'neutral'} dot>
+              {(queue.isOpen ?? false) ? 'Open' : 'Closed'}
             </Badge>
             {isAdmin ? (
               <>
                 <Button
                   variant="outline"
                   size="sm"
-                  leftIcon={queue.isOpen ? <IconPause className="h-4 w-4" /> : <IconPlay className="h-4 w-4" />}
+                  leftIcon={(queue.isOpen ?? false) ? <IconPause className="h-4 w-4" /> : <IconPlay className="h-4 w-4" />}
                   onClick={() => void handleQueueToggle()}
                 >
-                  {queue.isOpen ? 'Close queue' : 'Open queue'}
+                  {(queue.isOpen ?? false) ? 'Close queue' : 'Open queue'}
                 </Button>
-                <Link to={`/app/qr/${queue.id}`} className="whitespace-nowrap">
+                <Link to={`/app/qr/${queue.id || ''}`} className="whitespace-nowrap">
                   <Button variant="outline" size="sm" onClick={(e) => e.stopPropagation()}>
                     Show entry QR
                   </Button>
@@ -318,12 +319,12 @@ export function QueueDetailPage() {
       {canViewLine ? (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatBox label="In line" value={waitingCount} icon={<IconUsers className="h-4 w-4" />} />
-            <StatBox label="Capacity" value={queue.capacity} icon={<IconQueue className="h-4 w-4" />} />
-            <StatBox label="Avg service" value={`${queue.avgServiceMinutes} min`} icon={<IconClock className="h-4 w-4" />} />
+            <StatBox label="In line" value={queue.currentOccupants ?? 0} icon={<IconUsers className="h-4 w-4" />} />
+            <StatBox label="Capacity" value={queue.capacity ?? 0} icon={<IconQueue className="h-4 w-4" />} />
+            <StatBox label="Avg service" value={`${Number(queue.avgServiceMinutes ?? 0)} min`} icon={<IconClock className="h-4 w-4" />} />
             <StatBox
               label={isMine ? 'Your wait' : 'Longest wait'}
-              value={isMine ? formatWait(eta) : formatWait(waitMinutes(waitingCount, queue.avgServiceMinutes))}
+              value={isMine ? formatWait(eta) : formatWait(waitMinutes(waitingCount, queue.avgServiceMinutes ?? 0))}
               icon={<IconCheckCircle className="h-4 w-4" />}
               highlight={isMine}
             />
@@ -331,7 +332,7 @@ export function QueueDetailPage() {
 
 {isMine && hasServiceTimer && (
             <Card className="border-brand-200 bg-linear-to-r from-brand-50 to-violet-50 p-5 dark:border-brand-500/25 dark:from-brand-500/10 dark:to-violet-500/10">
-              <ServiceTimerDisplay userId={user?.id ?? ''} queueId={queue.id} />
+              <ServiceTimerDisplay userId={user?.id ?? ''} queueId={queue.id || ''} />
             </Card>
           )}
 
@@ -350,10 +351,13 @@ export function QueueDetailPage() {
                   <div className="mb-1.5 flex justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     <span>Progress</span>
                     <span>
-                      {position} of {waitingCount}
+                      {position} of {queue.currentOccupants ?? 0}
                     </span>
                   </div>
-                  <Progress value={Math.max(1, waitingCount - position + 1)} max={Math.max(1, waitingCount)} />
+                  <Progress
+                    value={Math.max(1, (queue.currentOccupants ?? 0) - position + 1)}
+                    max={Math.max(1, queue.currentOccupants ?? 0)}
+                  />
                 </div>
               </div>
             </Card>
@@ -393,7 +397,7 @@ export function QueueDetailPage() {
                 ) : (
                   <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                     {waiting.map((entry, index) => (
-                      <li key={entry.id} className="flex items-center gap-3 px-5 py-3.5">
+                      <li key={entry.id || `entry-${index}`} className="flex items-center gap-3 px-5 py-3.5">
                         <span
                           className={cn(
                             'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[12px] font-bold',
@@ -404,10 +408,10 @@ export function QueueDetailPage() {
                         >
                           {index + 1}
                         </span>
-                        <Avatar name={entry.name} src={entry.avatar} size="sm" />
+                        <Avatar name={entry.name || 'Unknown'} src={entry.avatar} size="sm" />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[13.5px] font-medium text-slate-900 dark:text-white">
-                            {entry.name}
+                            {entry.name || 'Unknown'}
                             {activeTicket?.entryId === entry.id ? (
                               <span className="ml-2 text-[11px] font-semibold text-brand-600 dark:text-brand-400">You</span>
                             ) : null}
@@ -459,22 +463,22 @@ export function QueueDetailPage() {
                 <CardHeader title="Queue details" />
                 <CardBody className="space-y-3 pt-4 text-[13px]">
                   <DetailRow label="Cohort" value={cohort?.name ?? '—'} />
-                  <DetailRow label="Capacity" value={`${queue.capacity} people`} />
-                  <DetailRow label="Avg service" value={`${queue.avgServiceMinutes} minutes`} />
+                  <DetailRow label="Capacity" value={`${Number(queue.capacity ?? 0)} people`} />
+                  <DetailRow label="Avg service" value={`${Number(queue.avgServiceMinutes ?? 0)} minutes`} />
                   {hasServiceTimer && (
                     <>
-                      <DetailRow label="Service time" value={`${queue.serviceTimeMinutes} minutes`} />
-                      <DetailRow label="Grace period" value={`${queue.gracePeriodMinutes ?? 0} minutes`} />
+                      <DetailRow label="Service time" value={`${Number(queue.serviceTimeMinutes ?? 0)} minutes`} />
+                      <DetailRow label="Grace period" value={`${Number(queue.gracePeriodMinutes ?? 0)} minutes`} />
                     </>
                   )}
-                  <DetailRow label="Created" value={new Date(queue.createdAt).toLocaleDateString()} />
-                  <DetailRow label="Status" value={queue.isOpen ? 'Accepting entries' : 'Closed'} />
+                  <DetailRow label="Created" value={new Date(queue.createdAt || Date.now()).toLocaleDateString()} />
+                  <DetailRow label="Status" value={(queue.isOpen ?? false) ? 'Accepting entries' : 'Closed'} />
                   <div>
                     <div className="mb-1.5 flex justify-between text-[11.5px] text-slate-500 dark:text-slate-400">
                       <span>Capacity used</span>
-                      <span>{Math.round((waiting.length / Math.max(1, queue.capacity)) * 100)}%</span>
+                      <span>{Math.round(((queue.currentOccupants ?? 0) / Math.max(1, queue.capacity ?? 1)) * 100)}%</span>
                     </div>
-                    <Progress value={waiting.length} max={queue.capacity} />
+                    <Progress value={waiting.length} max={Math.max(1, queue.capacity ?? 1)} />
                   </div>
                 </CardBody>
               </Card>
