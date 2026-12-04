@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom'
 import type { Queue } from '../lib/types'
 import { cn } from '../lib/utils'
 import { Badge, Button, Card, Progress } from './ui'
-import { IconClock, IconUsers } from './icons'
+import { IconClock, IconPlus, IconUsers } from './icons'
 import { ServiceTimerDisplay } from './queue/ServiceTimerDisplay'
+import { useAuthStore } from '../stores/auth'
 
 const QueueCardComponent = ({
   queue,
@@ -19,6 +20,8 @@ const QueueCardComponent = ({
   userId?: string
   className?: string
 }) => {
+  const user = useAuthStore((state) => state.user)
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
   // Use real-time occupancy data from backend
   const waitingCount = queue.currentOccupants ?? 0
   const hasServiceTimer = queue.serviceTimeMinutes && queue.serviceTimeMinutes > 0
@@ -67,11 +70,26 @@ const QueueCardComponent = ({
       )}
 
       <div className="mt-4 flex gap-2">
-        <Link to={`/app/queues/${queue.id}`} className="flex-1">
-          <Button variant="outline" size="sm" className="w-full">
-            {joined ? 'View your position' : 'View queue'}
-          </Button>
-        </Link>
+        {!joined && isAdmin ? (
+          <>
+            <Link to={`/join?queueId=${queue.id}`} className="flex-1">
+              <Button variant="outline" size="sm" className="w-full" leftIcon={<IconPlus className="h-4 w-4" />}>
+                Join as member
+              </Button>
+            </Link>
+            <Link to={`/app/queues/${queue.id}`} className="flex-1">
+              <Button variant="outline" size="sm" className="w-full">
+                View queue
+              </Button>
+            </Link>
+          </>
+        ) : (
+          <Link to={`/app/queues/${queue.id}`} className="flex-1">
+            <Button variant="outline" size="sm" className="w-full">
+              {joined ? 'View your position' : 'View queue'}
+            </Button>
+          </Link>
+        )}
       </div>
     </Card>
   )

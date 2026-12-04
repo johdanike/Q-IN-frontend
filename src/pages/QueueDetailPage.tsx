@@ -267,6 +267,9 @@ export function QueueDetailPage() {
                 <Button variant="outline" size="sm" onClick={() => void openQr()}>
                   Show entry QR
                 </Button>
+                <Button variant="outline" size="sm" onClick={() => navigate(`/join?queueId=${queue.id}`)}>
+                  Join as member
+                </Button>
               </>
             ) : isMine ? (
               <Button
