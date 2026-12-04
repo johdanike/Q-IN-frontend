@@ -70,25 +70,6 @@ export function QueueDetailPage() {
 
   const queue = queues.find((item) => item.id === queueId)
 
-  if (!queue) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <div className="text-center">
-          <h2 className="text-lg font-medium text-slate-900 dark:text-white">Queue not found</h2>
-          <p className="mt-1 text-slate-500 dark:text-slate-400">
-            The queue you are looking for does not exist or could not be loaded.
-          </p>
-          <Link
-            to="/app/dashboard"
-            className="mt-4 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
-          >
-            <IconArrowLeft className="h-4 w-4" /> Back to dashboard
-          </Link>
-        </div>
-      </div>
-    )
-  }
-
   const [entries, setEntries] = useState<QueueEntry[]>([])
 
   useEffect(() => {
