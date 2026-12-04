@@ -45,11 +45,15 @@ export const superAdminApi = {
       if (Array.isArray(obj.admins)) items = obj.admins as AdminRecord[]
       else if (Array.isArray(obj.data)) items = obj.data as AdminRecord[]
     }
-    // Normalize: ensure name from firstName+lastName, status from active
+    // Normalize: ensure name from firstName+lastName, status from active, hasBoundDevice from device fields
     return items.map((item) => ({
       ...item,
       name: item.name || [item.firstName, item.lastName].filter(Boolean).join(' ') || item.username || item.userName || item.email || 'Unknown',
       status: item.status || (item.active ? 'ACTIVE' : 'SUSPENDED'),
+      active: item.active ?? item.status === 'ACTIVE',
+      hasBoundDevice: item.hasBoundDevice ?? Boolean(item.deviceName || item.deviceBoundAt),
+      deviceName: item.deviceName ?? null,
+      deviceBoundAt: item.deviceBoundAt ?? null,
     }))
   },
 

@@ -15,17 +15,36 @@ import {
   IconCheckCircle,
   IconClock,
   IconQueue,
+  IconShield,
   IconSparkles,
   IconUsers,
 } from '../components/icons'
 import { cn, formatDate, timeAgo } from '../lib/utils'
 import { useQueueStore } from '../stores/queue'
+import { useAuthStore } from '../stores/auth'
+import { superAdminApi } from '../api/superAdmin'
+import { useEffect, useState } from 'react'
 
 export function SuperAdminPage() {
   const cohorts = useQueueStore((state) => state.cohorts)
   const queues = useQueueStore((state) => state.queues)
 
   const members = cohorts.reduce((sum, cohort) => sum + cohort.memberCount, 0)
+  const [adminCounts, setAdminCounts] = useState({ members, admins: 0, superAdmins: 0 })
+
+  useEffect(() => {
+    const loadCounts = async () => {
+      try {
+        const admins = await superAdminApi.getAdmins()
+        const adminsCount = admins.filter((a) => a.role === 'ADMIN').length
+        const superAdminsCount = admins.filter((a) => a.role === 'SUPER_ADMIN').length
+        setAdminCounts({ members, admins: adminsCount, superAdmins: superAdminsCount })
+      } catch {
+        setAdminCounts({ members, admins: 0, superAdmins: 0 })
+      }
+    }
+    void loadCounts()
+  }, [members])
   const waiting = queues.reduce(
     (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
     0,
@@ -156,9 +175,9 @@ export function SuperAdminPage() {
                 <div className="bg-violet-500" style={{ width: `${Math.min(5, 100 - (members / Math.max(1, members + 10)) * 100)}%` }} />
               </div>
               <div className="mt-4 space-y-2.5">
-                <RoleRow color="bg-brand-500" label="Members" value={members} />
-                <RoleRow color="bg-violet-500" label="Admins" value={0} />
-                <RoleRow color="bg-amber-500" label="Super admins" value={1} />
+                <RoleRow color="bg-brand-500" label="Members" value={adminCounts.members} />
+                <RoleRow color="bg-violet-500" label="Admins" value={adminCounts.admins} />
+                <RoleRow color="bg-amber-500" label="Super admins" value={adminCounts.superAdmins} />
               </div>
             </CardBody>
           </Card>

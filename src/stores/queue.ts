@@ -164,6 +164,7 @@ interface QueueState extends PersistedData {
     gracePeriodMinutes?: number
   }) => Promise<void>
   updateQueueCapacity: (queueId: string, capacity: number) => Promise<void>
+  updateQueueServiceTime: (queueId: string, serviceTimeMinutes: number, gracePeriodMinutes: number) => Promise<void>
   deleteQueue: (queueId: string) => Promise<void>
   closeQueue: (queueId: string) => Promise<void>
 }
@@ -699,6 +700,40 @@ addCohort: async (name, description) => {
     const nextQueues = queues.map((item) => (item.id === queueId ? { ...item, capacity } : item))
     persist({ cohorts, queues: nextQueues, activeTicket: get().activeTicket })
     set({ queues: nextQueues })
+  },
+
+  updateQueueServiceTime: async (queueId, serviceTimeMinutes, gracePeriodMinutes) => {
+    const { queues, cohorts } = get()
+    const queue = queues.find((q) => q.id === queueId)
+    if (!queue) return
+
+    if (!loadTokens()) {
+      useNotificationStore.getState().push('Not authenticated', 'Please sign in to update service time', 'SYSTEM')
+      return
+    }
+
+    try {
+      const { queuesApi } = await import('../api')
+      await queuesApi.updateServiceTime(queueId, serviceTimeMinutes, gracePeriodMinutes)
+    } catch (error) {
+      useNotificationStore.getState().push(
+        'Update failed',
+        error instanceof Error ? error.message : 'Failed to update service time',
+        'SYSTEM',
+      )
+      return
+    }
+
+    const nextQueues = queues.map((item) =>
+      item.id === queueId ? { ...item, serviceTimeMinutes, gracePeriodMinutes } : item,
+    )
+    persist({ cohorts, queues: nextQueues, activeTicket: get().activeTicket })
+    set({ queues: nextQueues })
+    useNotificationStore.getState().push(
+      'Service time updated',
+      `${queue.name} service time set to ${serviceTimeMinutes} minutes with ${gracePeriodMinutes} minute grace period.`,
+      'SYSTEM',
+    )
   },
 
   deleteQueue: async (queueId) => {
