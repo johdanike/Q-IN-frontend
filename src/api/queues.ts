@@ -82,6 +82,13 @@ export const queuesApi = {
     return api.put<void>(API_ENDPOINTS.queues.updateCapacity(queueId, capacity))
   },
 
+  async updateServiceTime(queueId: string, serviceTimeMinutes: number, gracePeriodMinutes: number): Promise<void> {
+    return api.put<void>(API_ENDPOINTS.queues.updateServiceTime(queueId), {
+      serviceTimeMinutes,
+      gracePeriodMinutes,
+    })
+  },
+
   async deleteQueue(queueId: string): Promise<void> {
     return api.delete<void>(API_ENDPOINTS.queues.delete(queueId))
   },

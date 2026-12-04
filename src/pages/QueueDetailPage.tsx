@@ -34,7 +34,7 @@ import {
 } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
 import { ServiceTimerDisplay } from '../components/queue/ServiceTimerDisplay'
-import { fetchTotpCode, fetchQueueUsers } from '../lib/api'
+import { fetchTotpCode, fetchQueueUsers, getServiceTimerStatus, startServiceTimer } from '../lib/api'
 import type { QueueEntry } from '../lib/types'
 
 export function QueueDetailPage() {
@@ -61,6 +61,9 @@ export function QueueDetailPage() {
   const [gateError, setGateError] = useState<string | null>(null)
   const [gateBusy, setGateBusy] = useState(false)
   const [qrError, setQrError] = useState<string | null>(null)
+  const [timerStatus, setTimerStatus] = useState<{ remainingSeconds: number; isTimerRunning: boolean; serviceTimeMinutes: number; gracePeriodMinutes: number } | null>(null)
+  const [serviceTimeForm, setServiceTimeForm] = useState({ serviceTimeMinutes: 5, gracePeriodMinutes: 0 })
+  const [serviceTimeError, setServiceTimeError] = useState<string | null>(null)
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const expiresInRef = useRef(0)
   const totpRefreshInFlightRef = useRef(false)
@@ -68,6 +71,29 @@ export function QueueDetailPage() {
   const queue = queues.find((item) => item.id === queueId)
 
   const [entries, setEntries] = useState<QueueEntry[]>([])
+
+  useEffect(() => {
+    if (queue) {
+      setServiceTimeForm({
+        serviceTimeMinutes: queue.serviceTimeMinutes ?? 5,
+        gracePeriodMinutes: queue.gracePeriodMinutes ?? 0,
+      })
+    }
+    if (queueId && user?.id) {
+      fetchServiceTimerStatus(user.id)
+        .then((status) => {
+          setTimerStatus({
+            remainingSeconds: status.remainingSeconds,
+            isTimerRunning: status.isTimerRunning,
+            serviceTimeMinutes: status.serviceTimeMinutes,
+            gracePeriodMinutes: status.gracePeriodMinutes,
+          })
+        })
+        .catch(() => {
+          // Timer status may not be available for this user
+        })
+    }
+  }, [queue, queueId, user?.id])
 
   useEffect(() => {
     if (!queueId) return
@@ -476,6 +502,94 @@ export function QueueDetailPage() {
                     <Button className="w-full" variant="ghost" onClick={() => navigate('/app/admin')}>
                       Open admin console
                     </Button>
+
+                    <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
+                        Service time settings
+                      </h3>
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          if (!queue) return
+                          setServiceTimeError(null)
+                          useQueueStore.getState().updateQueueServiceTime(queue.id, serviceTimeForm.serviceTimeMinutes, serviceTimeForm.gracePeriodMinutes)
+                            .then(() => {
+                              setTimerStatus((prev) => prev ? { ...prev, serviceTimeMinutes: serviceTimeForm.serviceTimeMinutes, gracePeriodMinutes: serviceTimeForm.gracePeriodMinutes } : null)
+                            })
+                            .catch(() => {
+                              setServiceTimeError('Failed to update service time settings.')
+                            })
+                        }}
+                        className="grid grid-cols-2 gap-2 sm:gap-3"
+                      >
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Service time (min)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="120"
+                            value={serviceTimeForm.serviceTimeMinutes}
+                            onChange={(event) => setServiceTimeForm({ ...serviceTimeForm, serviceTimeMinutes: Number(event.target.value) || 1 })}
+                            className="h-8 rounded-xl border border-slate-200 bg-white px-2 text-[12px] focus:border-brand-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">Grace period (min)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            max="30"
+                            value={serviceTimeForm.gracePeriodMinutes}
+                            onChange={(event) => setServiceTimeForm({ ...serviceTimeForm, gracePeriodMinutes: Number(event.target.value) || 0 })}
+                            className="h-8 rounded-xl border border-slate-200 bg-white px-2 text-[12px] focus:border-brand-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="col-span-2 h-8 rounded-xl bg-brand-600 text-white text-[12px] font-semibold hover:bg-brand-700 dark:bg-brand-600 dark:hover:bg-brand-700"
+                        >
+                          Update
+                        </button>
+                      </form>
+                      {serviceTimeError ? (
+                        <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">{serviceTimeError}</p>
+                      ) : null}
+
+                      {timerStatus && (
+                        <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
+                            Service timer
+                          </h3>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] text-slate-600 dark:text-slate-300">
+                              {timerStatus.isTimerRunning ? 'Running' : 'Stopped'}
+                            </span>
+                            <span className="font-mono text-[12px] font-bold">
+                              {Math.max(0, timerStatus.remainingSeconds)}s
+                            </span>
+                          </div>
+                          <div className="mt-2 flex gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                if (!user?.id) return
+                                startServiceTimer(user.id)
+                                  .then(() => {
+                                    setTimerStatus((prev) => prev ? { ...prev, isTimerRunning: true } : null)
+                                  })
+                                  .catch(() => {
+                                    notify('Failed to start service timer', 'error')
+                                  })
+                              }}
+                              disabled={timerStatus.isTimerRunning}
+                            >
+                              Start timer
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </CardBody>
                 </Card>
               ) : (

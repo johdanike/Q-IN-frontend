@@ -31,6 +31,7 @@ export const API_ENDPOINTS = {
     exit: (userId: string) => `/api/queue/${userId}/exit`,
     close: (queueId: string) => `/api/queue/${queueId}/close`,
     updateCapacity: (queueId: string, capacity: number) => `/api/queue/${queueId}/capacity/${capacity}`,
+    updateServiceTime: (queueId: string) => `/api/queue/${queueId}/service-time`,
     delete: (queueId: string) => `/api/queue/${queueId}/delete`,
     totpCode: (queueId: string) => `/api/queue/${queueId}/totp-code`,
     totpConfig: '/api/queue/totp/config',
