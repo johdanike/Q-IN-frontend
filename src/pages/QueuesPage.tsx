@@ -75,12 +75,12 @@ export function QueuesPage() {
       
       // Check if user has history in this queue (served or skipped entries)
       const hasHistory = userName 
-        ? queue.entries.some((entry) => 
+        ? (queue.entries ?? []).some((entry) => 
             entry.name === userName && (entry.status === 'SERVED' || entry.status === 'SKIPPED'))
         : false
       
       const isJoined = activeTicket?.queueId === queue.id
-      const isOpenToday = queue.isOpen && (!queue.queueDate || queue.queueDate === today)
+      const isOpenToday = (queue.isOpen ?? false) && (!queue.queueDate || queue.queueDate === today)
 
       const matchesTab =
         tab === 'all'
@@ -123,7 +123,7 @@ export function QueuesPage() {
     { id: 'all', label: 'All', count: queues.length },
     { id: 'open', label: "Today's open", count: queues.filter((q) => q.isOpen && (!q.queueDate || q.queueDate === today)).length },
     { id: 'joined', label: 'Joined', count: activeTicket ? 1 : 0 },
-    { id: 'history', label: 'History', count: userName ? queues.filter((q) => q.entries.some((e) => e.name === userName && (e.status === 'SERVED' || e.status === 'SKIPPED'))).length : 0 },
+    { id: 'history', label: 'History', count: userName ? queues.filter((q) => (q.entries ?? []).some((e) => e.name === userName && (e.status === 'SERVED' || e.status === 'SKIPPED'))).length : 0 },
   ]
 
   return (
@@ -187,15 +187,15 @@ export function QueuesPage() {
 
       {filtered.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((queue) => (
-            <QueueCard
-              key={queue.id}
-              queue={queue}
-              cohortName={queue.queueDate ? `Date: ${queue.queueDate}` : (cohorts.find((cohort) => cohort.id === queue.cohortId)?.name ?? 'Queue')}
-              joined={activeTicket?.queueId === queue.id}
-              userId={user?.id}
-            />
-          ))}
+            {filtered.map((queue) => (
+              <QueueCard
+                key={queue.id}
+                queue={queue}
+                cohortName={queue.queueDate ? `Date: ${queue.queueDate}` : (cohorts?.find((cohort) => cohort.id === queue.cohortId)?.name ?? 'Queue')}
+                joined={activeTicket?.queueId === queue.id}
+                userId={user?.id ?? ''}
+              />
+            ))}
         </div>
       ) : (
         <Card>
