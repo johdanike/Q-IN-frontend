@@ -131,7 +131,7 @@ function mapBackendQueue(backend: BackendQueue, index = 0, users?: BackendQueueU
     // Real-time occupancy from backend
     currentOccupants: backend.currentOccupants ?? 0,
     availableSpace: backend.availableSpace ?? 0,
-    entries: (users ?? [])
+    entries: (Array.isArray(users) ? users : [])
       .filter((user) => user.inQueue !== false && !user.checkedIn)
       .sort((a, b) => (a.numberInQueue ?? 0) - (b.numberInQueue ?? 0))
       .map((user) => mapBackendUserToEntry(user)),
