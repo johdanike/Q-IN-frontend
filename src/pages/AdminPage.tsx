@@ -313,7 +313,9 @@ export function AdminPage() {
     } catch {
       notify('Failed to delete queue', 'error')
     }
+    
     setDeleteOpen(false)
+
     setDeleteQueueId(null)
   }
 
