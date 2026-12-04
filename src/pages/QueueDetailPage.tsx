@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { PageHeader } from '../components/PageHeader'
 import {
@@ -69,6 +69,25 @@ export function QueueDetailPage() {
   const totpRefreshInFlightRef = useRef(false)
 
   const queue = queues.find((item) => item.id === queueId)
+
+  if (!queue) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="text-center">
+          <h2 className="text-lg font-medium text-slate-900 dark:text-white">Queue not found</h2>
+          <p className="mt-1 text-slate-500 dark:text-slate-400">
+            The queue you are looking for does not exist or could not be loaded.
+          </p>
+          <Link
+            to="/app/dashboard"
+            className="mt-4 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
+          >
+            <IconArrowLeft className="h-4 w-4" /> Back to dashboard
+          </Link>
+        </div>
+      </div>
+    )
+  }
 
   const [entries, setEntries] = useState<QueueEntry[]>([])
 
@@ -290,9 +309,11 @@ export function QueueDetailPage() {
                 >
                   {queue.isOpen ? 'Close queue' : 'Open queue'}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => void openQr()}>
-                  Show entry QR
-                </Button>
+                <Link to={`/app/qr/${queue.id}`} className="whitespace-nowrap">
+                  <Button variant="outline" size="sm" onClick={(e) => e.stopPropagation()}>
+                    Show entry QR
+                  </Button>
+                </Link>
                 <Button variant="outline" size="sm" onClick={() => navigate(`/join?queueId=${queue.id}`)}>
                   Join as member
                 </Button>
@@ -419,7 +440,7 @@ export function QueueDetailPage() {
                             Next up
                           </Badge>
                         ) : null}
-                        {isAdmin ? (
+              {isAdmin && queue ? (
                           <div className="flex items-center gap-1">
                             <Button
                               size="sm"
@@ -489,9 +510,11 @@ export function QueueDetailPage() {
                     >
                       Call next person
                     </Button>
-                    <Button className="w-full" variant="outline" onClick={() => void openQr()}>
-                      Show entry QR
-                    </Button>
+                    <Link to={`/app/qr/${queue.id}`} className="w-full">
+                      <Button variant="outline" onClick={(e) => e.stopPropagation()}>
+                        Show entry QR
+                      </Button>
+                    </Link>
                     <Button
                       className="w-full"
                       variant={queue.isOpen ? 'danger' : 'success'}

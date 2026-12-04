@@ -15,6 +15,7 @@ import { LandingPage } from './pages/LandingPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { QueuesPage } from './pages/QueuesPage'
 import { QueueDetailPage } from './pages/QueueDetailPage'
+import { QueueQrPage } from './pages/QueueQrPage'
 import { CohortsPage } from './pages/CohortsPage'
 import { AdminPage } from './pages/AdminPage'
 import { SuperAdminPage } from './pages/SuperAdminPage'
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="queues" element={<QueuesPage />} />
           <Route path="queues/:queueId" element={<QueueDetailPage />} />
+          <Route path="qr/:queueId" element={<QueueQrPage />} />
           <Route
             path="cohorts"
             element={
