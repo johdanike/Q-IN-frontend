@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { QueueCard } from '../components/QueueCard'
 import { Avatar, Button, Card, CardHeader, EmptyState, Progress } from '../components/ui'

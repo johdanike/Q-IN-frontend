@@ -73,17 +73,20 @@ export function QueueDetailPage() {
     if (!queueId) return
     fetchQueueUsers(queueId)
       .then((users) => {
-        const mapped: QueueEntry[] = users.map((u) => ({
-          id: u.id ?? `user-${u.numberInQueue}`,
+        const userList = Array.isArray(users) ? users : []
+        const mapped: QueueEntry[] = userList.map((u) => ({
+          id: u.id ?? `user-${u.numberInQueue ?? 0}`,
           name: u.username ?? u.firstName ?? u.lastName ?? 'Unknown',
-          joinedAt: new Date().toISOString(), // Backend doesn't provide join time
+          joinedAt: new Date().toISOString(),
           status: u.inQueue === false ? 'SKIPPED' : (u.checkedIn ? 'SERVED' : 'WAITING'),
           avatar: u.profilePictureUrl ?? undefined,
-          numberInQueue: u.numberInQueue,
+          numberInQueue: u.numberInQueue ?? 0,
         }))
         setEntries(mapped)
       })
-      .catch(console.error)
+      .catch((error) => {
+        console.error('[QueueDetail] Failed to load queue users:', error)
+      })
   }, [queueId])
 
   const handleQueueToggle = async () => {
