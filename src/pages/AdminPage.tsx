@@ -215,7 +215,7 @@ export function AdminPage() {
         tempPin,
         gender: invite.gender,
         phoneNumber: invite.phoneNumber.trim(),
-        whatsappNumber: invite.phoneNumber.trim(),
+        whatsAppNumber: invite.phoneNumber.trim(),
       })
       notify('Admin invited successfully')
       setInviteOpen(false)
@@ -360,7 +360,7 @@ export function AdminPage() {
     }
     try {
       setTogglingAdminId(admin.id)
-      const isActive = admin.status === 'ACTIVE'
+                    const isActive = admin.active === true
       // Backend uses a single PATCH /suspend that toggles active status
       await superAdminApi.suspendAdmin(admin.id)
       const nextStatus = isActive ? 'SUSPENDED' : 'ACTIVE'
@@ -387,7 +387,7 @@ export function AdminPage() {
         actions={
           isSuperAdmin ? (
             <Badge tone="violet" dot>
-              {Array.isArray(admins) ? admins.filter((admin) => admin.status === 'ACTIVE').length : 0} active admins
+              {Array.isArray(admins) ? admins.filter((admin) => admin.active === true).length : 0} active admins
             </Badge>
           ) : null
         }
@@ -614,7 +614,7 @@ export function AdminPage() {
                   </tr>
                 ) : (
                   admins.map((admin) => {
-                    const isActive = admin.status === 'ACTIVE'
+      const isActive = admin.active === true
                     const isSelf = admin.id === currentUser?.id
                     const isBusy = togglingAdminId === admin.id
                     const displayName = [admin.firstName, admin.lastName].filter(Boolean).join(' ') || admin.username || admin.userName || admin.email || 'Unknown'
