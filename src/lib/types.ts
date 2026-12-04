@@ -76,8 +76,11 @@ export interface AdminRecord {
   name?: string
   email: string
   role: Role
-  status: 'ACTIVE' | 'SUSPENDED'
-  lastActive: string
+  /** Backend uses boolean `active`, not string status */
+  active?: boolean
+  /** @deprecated Use `active` instead. Kept for backward compatibility. */
+  status?: 'ACTIVE' | 'SUSPENDED'
+  lastActive?: string
   /** Whether the admin has a bound device. */
   hasBoundDevice?: boolean
   /** Name of the bound device (e.g., "Chrome on Android"). */
@@ -88,17 +91,19 @@ export interface AdminRecord {
   firstName?: string
   /** Admin's last name */
   lastName?: string
-  /** Admin's username */
+  /** Admin's username (backend field: `username`) */
   username?: string
-  /** Admin's userName (backend field) */
+  /** @deprecated Use `username` instead. */
   userName?: string
   /** Admin's phone number */
   phoneNumber?: string
-  /** Admin's WhatsApp number */
+  /** Admin's WhatsApp number (backend field: `whatsAppNumber`) */
   whatsAppNumber?: string | null
+  /** @deprecated Use `whatsAppNumber` instead. */
+  whatsappNumber?: string | null
   /** Admin's gender */
   gender?: 'MALE' | 'FEMALE'
-  /** Whether the admin is active */
+  /** Whether the admin is active (backend field: `active`) */
   active?: boolean
   /** Whether the admin is verified */
   verified?: boolean

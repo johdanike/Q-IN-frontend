@@ -654,14 +654,14 @@ export async function setTotpConfig(timePeriodSeconds: number): Promise<void> {
 }
 
 export interface BackendCreateQueuePayload {
-  queueId: string
+  queueId?: string
   maxCapacity: number
-  name?: string
+  name: string
   recurring?: boolean
   /** Service time in minutes (new API). */
-  serviceTimeMinutes?: number
+  serviceTimeMinutes: number
   /** Grace period in minutes (new API). */
-  gracePeriodMinutes?: number
+  gracePeriodMinutes: number
 }
 
 export async function createQueueOnBackend(payload: BackendCreateQueuePayload): Promise<BackendQueue | null> {

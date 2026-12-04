@@ -102,7 +102,7 @@ export function RegisterPage() {
         pin,
         email: email.trim().toLowerCase(),
         phoneNumber: phoneNumber.trim() || null,
-        whatsappNumber: (sameAsPhone ? phoneNumber.trim() : whatsappNumber.trim()) || null,
+        whatsAppNumber: (sameAsPhone ? phoneNumber.trim() : whatsappNumber.trim()) || null,
         gender: (gender || 'MALE') as Gender,
         cohortId,
       })

@@ -23,7 +23,7 @@ export interface CreateAdminRequest {
   tempPin: string
   gender: 'MALE' | 'FEMALE'
   phoneNumber: string
-  whatsappNumber: string
+  whatsAppNumber: string
 }
 
 export interface PromoteUserRequest {
@@ -39,18 +39,19 @@ export const superAdminApi = {
     const response = await api.get<unknown>(API_ENDPOINTS.superAdmin.admins)
     let items: AdminRecord[] = []
     if (Array.isArray(response)) items = response as AdminRecord[]
-    // Handle nested wrappers like { admins: [...] } or { data: [...] }
     else if (response && typeof response === 'object') {
       const obj = response as Record<string, unknown>
       if (Array.isArray(obj.admins)) items = obj.admins as AdminRecord[]
       else if (Array.isArray(obj.data)) items = obj.data as AdminRecord[]
     }
-    // Normalize: ensure name from firstName+lastName, status from active, hasBoundDevice from device fields
+    // Normalize: backend uses `active` (boolean), `username` (lowercase), `whatsAppNumber` (capital W)
     return items.map((item) => ({
       ...item,
       name: item.name || [item.firstName, item.lastName].filter(Boolean).join(' ') || item.username || item.userName || item.email || 'Unknown',
-      status: item.status || (item.active ? 'ACTIVE' : 'SUSPENDED'),
-      active: item.active ?? item.status === 'ACTIVE',
+      active: item.active ?? (item.status === 'ACTIVE'),
+      status: item.active ? 'ACTIVE' : (item.active === false ? 'SUSPENDED' : item.status),
+      username: item.username ?? item.userName,
+      whatsAppNumber: item.whatsAppNumber ?? item.whatsappNumber,
       hasBoundDevice: item.hasBoundDevice ?? Boolean(item.deviceName || item.deviceBoundAt),
       deviceName: item.deviceName ?? null,
       deviceBoundAt: item.deviceBoundAt ?? null,

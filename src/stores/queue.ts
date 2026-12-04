@@ -651,7 +651,6 @@ addCohort: async (name, description) => {
 
     try {
       const backend = await createQueueOnBackend({
-        queueId: uid('queue'),
         maxCapacity: input.capacity,
         name: input.name,
         recurring: input.recurring,
