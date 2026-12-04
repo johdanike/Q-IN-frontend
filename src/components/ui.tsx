@@ -313,12 +313,12 @@ export function Textarea({ label, hint, className, id, ...props }: TextareaProps
 /* ------------------------------------------------------------------ */
 
 export function Avatar({
-  name,
+  name = 'Unknown',
   src,
   size = 'md',
   className,
 }: {
-  name: string
+  name?: string
   /** Optional image (e.g. the user's avatar) shown instead of initials. */
   src?: string
   size?: 'xs' | 'sm' | 'md' | 'lg'

@@ -90,8 +90,8 @@ function mapBackendUserToEntry(user: BackendQueueUser): QueueEntry {
 
   const name =
     (user.firstName || user.lastName)
-      ? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim()
-      : user.username
+      ? `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || user.username || 'Unknown'
+      : user.username || 'Unknown'
 
   return {
     id: `bqe_${id}`,
