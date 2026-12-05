@@ -1,7 +1,5 @@
-'use client';
-
-import { useEffect, useState } from 'react';
-import { useCancelSwap } from '../api';
+import { useEffect, useState } from 'react'
+import { useCancelSwap } from '../api'
 
 interface OutgoingSwapBadgeProps {
   swap: {

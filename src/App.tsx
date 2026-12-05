@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster } from './components/ui'
 import { AppShell } from './components/layout/AppShell'
+import { AppProviders } from './components/AppProviders'
 import { useAuthStore } from './stores/auth'
 import type { Role } from './lib/types'
 import { LoginPage } from './pages/auth/LoginPage'
@@ -35,7 +36,8 @@ function ProtectedRoute({ children, roles }: { children: ReactNode; roles?: Role
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
+      <AppProviders>
+        <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/admin/login" element={<AdminLoginPage />} />
@@ -92,9 +94,11 @@ export default function App() {
           <Route path="settings" element={<SettingsPage />} />
         </Route>
 
+
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
       <Toaster />
+    </AppProviders>
     </BrowserRouter>
   )
 }

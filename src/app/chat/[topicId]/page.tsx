@@ -1,11 +1,9 @@
-'use client';
-
-import { useParams } from 'next/navigation';
+import { useParams, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
-import { useAuthStore } from '@/stores/auth';
-import { MessageList } from '@/features/chat/components/MessageList';
-import { MessageComposer } from '@/features/chat/components/MessageComposer';
-import { useTopics } from '@/features/chat/api';
+import { useAuthStore } from '../../../stores/auth';
+import { MessageList } from '../../../features/chat/components/MessageList';
+import { MessageComposer } from '../../../features/chat/components/MessageComposer';
+import { useTopics } from '../../../features/chat/api';
 
 export default function TopicPage() {
   const params = useParams();

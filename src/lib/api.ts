@@ -688,6 +688,8 @@ export async function fetchServiceTimerStatus(userId: string): Promise<ServiceTi
   return request<ServiceTimerStatus>(`/api/queue/${userId}/service-timer`)
 }
 
+export const getServiceTimerStatus = fetchServiceTimerStatus
+
 export async function startServiceTimer(userId: string): Promise<void> {
   await request(`/api/queue/${userId}/service-timer/start`, { method: 'POST' })
 }

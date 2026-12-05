@@ -1,9 +1,7 @@
-'use client';
-
-import { useEffect, useRef, useState } from 'react';
-import { useMessages, useSendMessage } from '../api';
-import { useTopicStream } from '../hooks/useTopicStream';
-import type { Message } from '../types';
+import { useEffect, useRef, useState } from 'react'
+import { useMessages, useSendMessage } from '../api'
+import { useTopicStream } from '../hooks/useTopicStream'
+import type { Message } from '../types'
 
 const MENTION_SPLIT_REGEX = /(@[a-zA-Z0-9_.-]{2,32})/g;
 

@@ -1,7 +1,5 @@
-'use client';
-
-import { useRef, useState } from 'react';
-import { useMentionAutocomplete } from '../hooks/useMentionAutocomplete';
+import { useRef, useState } from 'react'
+import { useMentionAutocomplete } from '../hooks/useMentionAutocomplete'
 
 interface MessageComposerProps {
   isLocked: boolean;

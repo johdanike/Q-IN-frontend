@@ -1,7 +1,5 @@
-'use client';
-
-import { useState } from 'react';
-import { useCreateSwap } from '../api';
+import { useState } from 'react'
+import { useCreateSwap } from '../api'
 
 interface SwapRequestModalProps {
   targetUserId: string;

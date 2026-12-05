@@ -1,8 +1,6 @@
-'use client';
-
-import { useState } from 'react';
-import { useCreateTopic } from '../api';
-import { z } from 'zod';
+import { useState } from 'react'
+import { useCreateTopic } from '../api'
+import { z } from 'zod'
 
 const topicSchema = z.object({
   title: z.string().min(5, 'Title must be at least 5 characters').max(120, 'Title must be at most 120 characters'),
