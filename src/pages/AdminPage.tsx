@@ -281,7 +281,7 @@ export function AdminPage() {
 
   const openCapacityModal = (queue: { id: string; name: string; capacity: number }) => {
     setCapacityQueue(queue)
-    setCapacityValue(String(queue.capacity))
+    setCapacityValue(String(queue.capacity ?? 0))
     setCapacityOpen(true)
   }
 
@@ -360,8 +360,7 @@ export function AdminPage() {
     }
     try {
       setTogglingAdminId(admin.id)
-                    const isActive = admin.active === true
-      // Backend uses a single PATCH /suspend that toggles active status
+      const isActive = admin.active === true
       await superAdminApi.suspendAdmin(admin.id)
       const nextStatus = isActive ? 'SUSPENDED' : 'ACTIVE'
       setAdmins((current) =>
@@ -426,7 +425,7 @@ export function AdminPage() {
             <StatTile label="Served today" value={served} icon={IconCheckCircle} tone="violet" hint="completed entries" />
             <StatTile
               label="Avg service"
-              value={`${Math.round(queues.reduce((sum, queue) => sum + queue.avgServiceMinutes, 0) / Math.max(1, queues.length))}m`}
+              value={`${Math.round(queues.reduce((sum, queue) => sum + (queue.avgServiceMinutes ?? 0), 0) / Math.max(1, queues.length))}m`}
               icon={IconClock}
               tone="warning"
               hint="per person"
@@ -470,7 +469,7 @@ export function AdminPage() {
                             {queue.name}
                           </Link>
                           <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                            {queue.capacity} capacity{queue.queueDate ? ` · ${queue.queueDate}` : ''}
+                            {queue.capacity ?? 0} capacity{queue.queueDate ? ` · ${queue.queueDate}` : ''}
                             {queue.recurring ? ' · Recurring daily' : ''}
                           </p>
                         </td>
@@ -478,7 +477,7 @@ export function AdminPage() {
                           {cohorts.find((cohort) => cohort.id === queue.cohortId)?.name ?? '—'}
                         </td>
                         <td className="px-3 py-3 font-medium text-slate-700 dark:text-slate-300">{count}</td>
-                        <td className="px-3 py-3 text-slate-500 dark:text-slate-400">{queue.avgServiceMinutes}m</td>
+                        <td className="px-3 py-3 text-slate-500 dark:text-slate-400">{(queue.avgServiceMinutes ?? 0)}m</td>
                         <td className="px-3 py-3">
                           <Badge tone={queue.isOpen ? 'success' : 'neutral'} dot>
                             {queue.isOpen ? 'Open' : 'Closed'}
@@ -490,7 +489,7 @@ export function AdminPage() {
                               size="sm"
                               variant="ghost"
                               leftIcon={<IconEdit className="h-3.5 w-3.5" />}
-                              onClick={() => openCapacityModal({ id: queue.id, name: queue.name, capacity: queue.capacity })}
+                              onClick={() => openCapacityModal({ id: queue.id, name: queue.name, capacity: queue.capacity ?? 0 })}
                               aria-label={`Edit capacity for ${queue.name}`}
                             />
                             <Button
