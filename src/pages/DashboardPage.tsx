@@ -61,6 +61,25 @@ export function DashboardPage() {
     [queues],
   )
 
+  // Pre-compute cohort stats for member counts
+  const cohortsWithCounts = useMemo(
+    () => cohorts.map((cohort) => {
+      const cohortQueues = queuesByCohort[cohort.id] ?? []
+      const allEntryIds = new Set<string>()
+      let waiting = 0
+      for (const queue of cohortQueues) {
+        for (const entry of queue.entries ?? []) {
+          if (!allEntryIds.has(entry.id)) {
+            allEntryIds.add(entry.id)
+          }
+          if (entry.status === 'WAITING') waiting += 1
+        }
+      }
+      return { ...cohort, memberCount: allEntryIds.size, waiting, cohortQueues }
+    }),
+    [cohorts, queuesByCohort],
+  )
+
   const openQueues = useMemo(() => queues.filter((queue) => queue.isOpen), [queues])
   const totalWaiting = useMemo(
     () =>
@@ -71,13 +90,13 @@ export function DashboardPage() {
     [queues],
   )
   const avgWait = useMemo(
-    () => (openQueues.length ? Math.round(openQueues.reduce((sum, queue) => sum + queue.avgServiceMinutes, 0) / openQueues.length) : 0),
+    () => (openQueues.length ? Math.round(openQueues.reduce((sum, queue) => sum + (queue.avgServiceMinutes ?? 0), 0) / openQueues.length) : 0),
     [openQueues],
   )
 
   const activeQueue = useMemo(() => (activeTicket ? queueById.get(activeTicket.queueId) : undefined), [activeTicket, queueById])
   const position = useMemo(() => (activeQueue && activeTicket ? positionOf(activeQueue, activeTicket.entryId) : 0), [activeQueue, activeTicket])
-  const eta = useMemo(() => (activeQueue ? waitMinutes(position, activeQueue.avgServiceMinutes) : 0), [activeQueue, position])
+  const eta = useMemo(() => (activeQueue ? waitMinutes(position, activeQueue.avgServiceMinutes ?? 0) : 0), [activeQueue, position])
 
   return (
     <div className="space-y-6">
@@ -222,7 +241,7 @@ export function DashboardPage() {
           <Card>
             <CardHeader title="Your cohorts" description="Jump back into a group." />
             <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-              {cohorts.map((cohort) => {
+              {cohortsWithCounts.map((cohort) => {
                 const cohortQueues = queuesByCohort[cohort.id] ?? []
                 const waiting = cohortQueues.reduce(
                   (sum: number, queue: { entries?: { status: string }[] }) =>
