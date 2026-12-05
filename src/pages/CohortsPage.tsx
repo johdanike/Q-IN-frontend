@@ -6,6 +6,7 @@ import { IconArrowRight, IconPlus, IconQueue, IconUsers, IconActivity, IconAlert
 import { useAuthStore } from '../stores/auth'
 import { useQueueStore } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
+import { cohortsApi } from '../api/cohorts'
 
 export function CohortsPage() {
   const cohorts = useQueueStore((state) => state.cohorts)
@@ -28,6 +29,24 @@ export function CohortsPage() {
   const [selectedCohort, setSelectedCohort] = useState<{ id: string; name: string } | null>(null)
 
   const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
+
+  const [cohortMemberCounts, setCohortMemberCounts] = useState<Record<string, number>>({})
+  const [loadingCounts, setLoadingCounts] = useState(false)
+
+  useEffect(() => {
+    const loadMemberCounts = async () => {
+      setLoadingCounts(true)
+      try {
+        const counts = await cohortsApi.getCohortMemberCounts()
+        setCohortMemberCounts(counts)
+      } catch {
+        // Fallback to local counts
+      } finally {
+        setLoadingCounts(false)
+      }
+    }
+    void loadMemberCounts()
+  }, [])
 
   // Fetch cohorts from backend when admin visits
   useEffect(() => {
@@ -63,9 +82,9 @@ export function CohortsPage() {
             if (entry.status === 'WAITING') waiting += 1
           }
         }
-        return { ...cohort, memberCount: allEntryIds.size, waiting, cohortQueues }
+        return { ...cohort, memberCount: cohortMemberCounts[cohort.id] ?? allEntryIds.size, waiting, cohortQueues }
       }),
-    [cohorts, queuesByCohort],
+    [cohorts, queuesByCohort, cohortMemberCounts],
   )
 
   const viewMembers = (cohort: { id: string; name: string }) => {
