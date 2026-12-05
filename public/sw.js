@@ -1,4 +1,4 @@
-const CACHE_NAME = 'qin-v1'
+const CACHE_NAME = 'qin-v2'
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
@@ -6,7 +6,7 @@ const STATIC_ASSETS = [
   '/icons.svg',
 ]
 
-const API_CACHE = 'qin-api-v1'
+const API_CACHE = 'qin-api-v2'
 
 // Install: cache static assets
 self.addEventListener('install', (event) => {
