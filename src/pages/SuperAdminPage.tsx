@@ -46,11 +46,11 @@ export function SuperAdminPage() {
     void loadCounts()
   }, [members])
   const waiting = queues.reduce(
-    (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
+    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
     0,
   )
   const served = queues.reduce(
-    (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'SERVED').length,
+    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'SERVED').length,
     0,
   )
 
@@ -59,7 +59,7 @@ export function SuperAdminPage() {
     waiting: queues
       .filter((queue) => queue.cohortId === cohort.id)
       .reduce(
-        (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
+        (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
         0,
       ),
   }))
