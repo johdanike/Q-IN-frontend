@@ -182,11 +182,11 @@ export function AdminPage() {
   }, [isSuperAdmin, loadTotpConfig])
 
   const waiting = queues.reduce(
-    (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
+    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
     0,
   )
   const served = queues.reduce(
-    (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'SERVED').length,
+    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'SERVED').length,
     0,
   )
 
@@ -459,7 +459,7 @@ export function AdminPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {queues.map((queue) => {
-                    const count = queue.entries.filter((entry) => entry.status === 'WAITING').length
+                    const count = (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length
                     return (
                       <tr key={queue.id} className="text-[13px] hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                         <td className="px-5 py-3">

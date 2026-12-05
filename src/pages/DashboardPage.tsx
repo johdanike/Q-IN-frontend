@@ -65,7 +65,7 @@ export function DashboardPage() {
   const totalWaiting = useMemo(
     () =>
       queues.reduce(
-        (sum: number, queue: { entries: { status: string }[] }) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
+        (sum: number, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
         0,
       ),
     [queues],
@@ -126,7 +126,7 @@ export function DashboardPage() {
                 </div>
                 <Progress
                   value={Math.max(1, position)}
-                  max={Math.max(position, activeQueue.entries.filter((entry) => entry.status === 'WAITING').length)}
+                  max={Math.max(position, (activeQueue.entries ?? []).filter((entry) => entry.status === 'WAITING').length)}
                   tone="white"
                   className="bg-white/20"
                 />
@@ -225,8 +225,8 @@ export function DashboardPage() {
               {cohorts.map((cohort) => {
                 const cohortQueues = queuesByCohort[cohort.id] ?? []
                 const waiting = cohortQueues.reduce(
-                  (sum: number, queue: { entries: { status: string }[] }) =>
-                    sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
+                  (sum: number, queue: { entries?: { status: string }[] }) =>
+                    sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
                   0,
                 )
                 return (

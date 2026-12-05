@@ -23,34 +23,50 @@ import { cn, formatDate, timeAgo } from '../lib/utils'
 import { useQueueStore } from '../stores/queue'
 import { useAuthStore } from '../stores/auth'
 import { superAdminApi } from '../api/superAdmin'
+import { cohortsApi } from '../api/cohorts'
 import { useEffect, useState } from 'react'
 
 export function SuperAdminPage() {
   const cohorts = useQueueStore((state) => state.cohorts)
   const queues = useQueueStore((state) => state.queues)
 
-  const members = cohorts.reduce((sum, cohort) => sum + cohort.memberCount, 0)
-  const [adminCounts, setAdminCounts] = useState({ members, admins: 0, superAdmins: 0 })
+  const [adminCounts, setAdminCounts] = useState({ members: 0, admins: 0, superAdmins: 0 })
+  const [cohortMemberCounts, setCohortMemberCounts] = useState<Record<string, number>>({})
+  const [loadingCounts, setLoadingCounts] = useState(true)
+
+  const loadData = async () => {
+    setLoadingCounts(true)
+    try {
+      const [admins, cohortMemberCounts] = await Promise.all([
+        superAdminApi.getAdmins(),
+        cohortsApi.getCohortMemberCounts(),
+      ])
+      const adminsCount = admins.filter((a) => a.role === 'ADMIN').length
+      const superAdminsCount = admins.filter((a) => a.role === 'SUPER_ADMIN').length
+      const totalMembers = Object.values(cohortMemberCounts).reduce((sum, count) => sum + count, 0)
+      setAdminCounts({ members: totalMembers, admins: adminsCount, superAdmins: superAdminsCount })
+      setCohortMemberCounts(cohortMemberCounts)
+    } catch {
+      // Fallback to local counts
+      const totalMembers = counts.reduce((sum, c) => sum + c.memberCount, 0)
+      const adminsCount = 0
+      const superAdminsCount = 0
+      setAdminCounts({ members: totalMembers, admins: adminsCount, superAdmins: superAdminsCount })
+    } finally {
+      setLoadingCounts(false)
+    }
+  }
 
   useEffect(() => {
-    const loadCounts = async () => {
-      try {
-        const admins = await superAdminApi.getAdmins()
-        const adminsCount = admins.filter((a) => a.role === 'ADMIN').length
-        const superAdminsCount = admins.filter((a) => a.role === 'SUPER_ADMIN').length
-        setAdminCounts({ members, admins: adminsCount, superAdmins: superAdminsCount })
-      } catch {
-        setAdminCounts({ members, admins: 0, superAdmins: 0 })
-      }
-    }
-    void loadCounts()
-  }, [members])
+    void loadData()
+  }, [])
+
   const waiting = queues.reduce(
-    (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
+    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
     0,
   )
   const served = queues.reduce(
-    (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'SERVED').length,
+    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'SERVED').length,
     0,
   )
 
@@ -59,9 +75,10 @@ export function SuperAdminPage() {
     waiting: queues
       .filter((queue) => queue.cohortId === cohort.id)
       .reduce(
-        (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
+        (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
         0,
       ),
+    memberCount: cohortMemberCounts[cohort.id] ?? 0,
   }))
   const maxWaiting = Math.max(1, ...counts.map((item) => item.waiting))
 
@@ -79,7 +96,7 @@ export function SuperAdminPage() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label="Members" value={members.toLocaleString()} icon={IconUsers} tone="brand" hint={`${cohorts.length} cohorts`} />
+        <StatTile label="Members" value={totalMembers.toLocaleString()} icon={IconUsers} tone="brand" hint={`${cohorts.length} cohorts`} />
         <StatTile label="Queues" value={queues.length} icon={IconQueue} tone="violet" hint={`${queues.filter((queue) => queue.isOpen).length} open now`} />
         <StatTile label="Waiting" value={waiting} icon={IconClock} tone="warning" hint="right now" />
         <StatTile label="Served" value={served} icon={IconCheckCircle} tone="success" hint="completed entries" />
@@ -93,7 +110,7 @@ export function SuperAdminPage() {
             action={<Badge tone="brand">{waiting} total</Badge>}
           />
           <CardBody className="space-y-4 pt-4">
-            {counts.map(({ cohort, waiting: cohortWaiting }) => (
+             {counts.map(({ cohort, waiting: cohortWaiting, memberCount }) => (
               <div key={cohort.id} className="flex items-center gap-3">
                 <span className="w-28 shrink-0 truncate text-[12.5px] font-medium text-slate-600 sm:w-36 dark:text-slate-300">
                   {cohort.name}
@@ -104,8 +121,11 @@ export function SuperAdminPage() {
                     style={{ width: `${(cohortWaiting / maxWaiting) * 100}%` }}
                   />
                 </div>
-                <span className="w-7 shrink-0 text-right text-[12px] font-semibold text-slate-700 dark:text-slate-300">
+                <span className="w-10 shrink-0 text-right text-[12px] font-semibold text-slate-700 dark:text-slate-300">
                   {cohortWaiting}
+                </span>
+                <span className="w-10 shrink-0 text-right text-[12px] font-medium text-slate-500 dark:text-slate-400">
+                  {memberCount} members
                 </span>
               </div>
             ))}
@@ -175,7 +195,7 @@ export function SuperAdminPage() {
                 <div className="bg-violet-500" style={{ width: `${Math.min(5, 100 - (members / Math.max(1, members + 10)) * 100)}%` }} />
               </div>
               <div className="mt-4 space-y-2.5">
-                <RoleRow color="bg-brand-500" label="Members" value={adminCounts.members} />
+                <RoleRow color="bg-brand-500" label="Members" value={totalMembers} />
                 <RoleRow color="bg-violet-500" label="Admins" value={adminCounts.admins} />
                 <RoleRow color="bg-amber-500" label="Super admins" value={adminCounts.superAdmins} />
               </div>

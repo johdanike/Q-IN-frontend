@@ -97,4 +97,14 @@ export const cohortsApi = {
     const payload = await api.get<MaybeWrapped<any[]>>(API_ENDPOINTS.cohorts.adminUsers(id))
     return asArray<any>(payload)
   },
+
+  async getCohortMemberCounts(): Promise<Record<string, number>> {
+    const cohortUsers = await Promise.all(
+      (await this.getAdminCohorts()).map(async (cohort) => {
+        const users = await this.getAdminCohortUsers(cohort.id)
+        return { cohortId: cohort.id, count: users.length }
+      })
+    )
+    return Object.fromEntries(cohortUsers.map(({ cohortId, count }) => [cohortId, count]))
+  },
 }
