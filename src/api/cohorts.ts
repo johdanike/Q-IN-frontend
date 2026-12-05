@@ -99,12 +99,21 @@ export const cohortsApi = {
   },
 
   async getCohortMemberCounts(): Promise<Record<string, number>> {
-    const cohortUsers = await Promise.all(
-      (await this.getAdminCohorts()).map(async (cohort) => {
-        const users = await this.getAdminCohortUsers(cohort.id)
-        return { cohortId: cohort.id, count: users.length }
-      })
-    )
-    return Object.fromEntries(cohortUsers.map(({ cohortId, count }) => [cohortId, count]))
+    try {
+      const cohorts = await this.getAdminCohorts()
+      const cohortUsers = await Promise.all(
+        cohorts.map(async (cohort) => {
+          try {
+            const users = await this.getAdminCohortUsers(cohort.id)
+            return { cohortId: cohort.id, count: users.length }
+          } catch {
+            return { cohortId: cohort.id, count: 0 }
+          }
+        })
+      )
+      return Object.fromEntries(cohortUsers.map(({ cohortId, count }) => [cohortId, count]))
+    } catch {
+      return {}
+    }
   },
 }

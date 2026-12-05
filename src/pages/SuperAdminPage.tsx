@@ -47,11 +47,12 @@ export function SuperAdminPage() {
       setAdminCounts({ members: totalMembers, admins: adminsCount, superAdmins: superAdminsCount })
       setCohortMemberCounts(cohortMemberCounts)
     } catch {
-      // Fallback to local counts
-      const totalMembers = counts.reduce((sum, c) => sum + c.memberCount, 0)
-      const adminsCount = 0
-      const superAdminsCount = 0
-      setAdminCounts({ members: totalMembers, admins: adminsCount, superAdmins: superAdminsCount })
+      // Fallback to local queue store counts
+      const totalMembers = queues.reduce(
+        (sum, queue) => sum + (queue.entries ?? []).filter((e) => e.status !== 'WAITING' && e.status !== 'SERVED').length,
+        0,
+      )
+      setAdminCounts({ members: totalMembers, admins: 0, superAdmins: 0 })
     } finally {
       setLoadingCounts(false)
     }
