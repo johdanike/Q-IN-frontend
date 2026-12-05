@@ -1,9 +1,7 @@
-'use client';
-
-import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { useStomp } from '@/lib/stomp-provider';
-import type { ChatWsEvent, Message } from '../types';
+import { useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useStomp } from '../../../lib/stomp-provider'
+import type { ChatWsEvent, Message } from '../types'
 
 export function useTopicStream(topicId: string) {
   const { connected, subscribe } = useStomp();

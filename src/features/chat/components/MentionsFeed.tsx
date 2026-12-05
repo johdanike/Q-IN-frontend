@@ -1,12 +1,10 @@
-'use client';
-
-import { useRouter } from 'next/navigation';
-import { useMentions } from '../api';
-import type { Mention } from '../types';
+import { useNavigate } from 'react-router-dom'
+import { useMentions } from '../api'
+import type { Mention } from '../types'
 
 export function MentionsFeed() {
-  const { data: mentions, isLoading } = useMentions();
-  const router = useRouter();
+  const { data: mentions, isLoading } = useMentions()
+  const navigate = useNavigate()
 
   const mentionList = mentions ?? [];
 
@@ -41,9 +39,9 @@ export function MentionsFeed() {
           mentionList.map((mention: Mention) => (
             <div
               key={mention.id}
-              onClick={() => {
-                router.push(`/app/chat/${mention.topicId}#msg-${mention.id}`);
-              }}
+                onClick={() => {
+                  navigate(`/app/chat/${mention.topicId}#msg-${mention.id}`);
+                }}
               className={`px-4 py-3 border-b border-slate-100 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/50 cursor-pointer ${!mention.read ? 'bg-brand-50/30 dark:bg-brand-900/10' : ''}`}
             >
               <div className="flex items-start gap-2">

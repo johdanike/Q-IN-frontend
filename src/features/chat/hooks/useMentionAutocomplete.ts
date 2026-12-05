@@ -1,7 +1,5 @@
-'use client';
-
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useUserSearch } from '../api';
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useUserSearch } from '../api'
 
 const MENTION_REGEX = /(?:^|\s)@([a-zA-Z0-9_.-]{1,32})$/;
 

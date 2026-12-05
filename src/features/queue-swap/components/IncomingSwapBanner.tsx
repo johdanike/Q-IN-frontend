@@ -1,7 +1,5 @@
-'use client';
-
-import { useEffect, useState } from 'react';
-import { useIncomingSwaps, useRespondSwap } from '../api';
+import { useEffect, useState } from 'react'
+import { useIncomingSwaps, useRespondSwap } from '../api'
 
 interface IncomingSwapBannerProps {}
 

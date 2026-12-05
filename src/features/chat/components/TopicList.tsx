@@ -1,12 +1,11 @@
-'use client';
-
-import { usePathname } from 'next/navigation';
+import { useLocation } from 'react-router-dom';
 import { useTopics, useLockUnlockTopic, useDeleteTopic } from '../api';
-import { isAdmin } from '@/lib/auth';
+import { isAdmin } from '../../../lib/auth';
 import type { Topic } from '../types';
 
 export function TopicList() {
-  const pathname = usePathname();
+  const location = useLocation()
+  const pathname = location.pathname;
   const { data: topics, isLoading } = useTopics();
   const lockUnlock = useLockUnlockTopic();
   const deleteTopic = useDeleteTopic();

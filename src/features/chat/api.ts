@@ -1,7 +1,5 @@
-'use client';
-
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient, type PaginatedResponse } from '@/lib/api-client';
+import { apiClient, type PaginatedResponse } from '../../../lib/api-client';
 import type { Message, Mention, Topic, ChatUserSearchResult, TopicContextType } from './types';
 
 export const chatKeys = {

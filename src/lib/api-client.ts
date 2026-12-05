@@ -1,7 +1,5 @@
-'use client';
-
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL ||
+  import.meta.env.VITE_API_URL ||
   (typeof window !== 'undefined'
     ? window.location.origin
     : '');

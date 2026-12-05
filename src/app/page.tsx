@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { OutgoingSwapBadge } from '@/features/queue-swap/components/OutgoingSwapBadge'
-import { SwapRequestModal } from '@/features/queue-swap/components/SwapRequestModal'
-import { useOutgoingSwaps } from '@/features/queue-swap/api'
-import { useAuthStore } from '@/stores/auth'
-import { positionOf, useQueueStore } from '@/stores/queue'
+import { OutgoingSwapBadge } from '../../features/queue-swap/components/OutgoingSwapBadge'
+import { SwapRequestModal } from '../../features/queue-swap/components/SwapRequestModal'
+import { useOutgoingSwaps } from '../../features/queue-swap/api'
+import { useAuthStore } from '../../stores/auth'
+import { positionOf, useQueueStore } from '../../stores/queue'
 
 interface QueueRow {
   id: string
