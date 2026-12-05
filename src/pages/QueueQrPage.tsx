@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { Button, Card, CardBody, CardHeader, Input } from '../components/ui'
 import { IconArrowLeft, IconQueue, IconRefreshCw, IconSparkles } from '../components/icons'
-import { cn, joinUrl } from '../lib/utils'
+import { joinUrl } from '../lib/utils'
 import { fetchTotpCode } from '../lib/api'
-import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 
 export function QueueQrPage() {
   const { queueId } = useParams<{ queueId: string }>()
-  const navigate = useNavigate()
-  const user = useAuthStore((state) => state.user)
   const notify = useUiStore((state) => state.notify)
 
   const [code, setCode] = useState('')
@@ -33,13 +30,14 @@ export function QueueQrPage() {
       setExpiresIn(data.expiresIn)
       expiresInRef.current = data.expiresIn
       setError(null)
-      setLoading(false)
       return data.code
-    } catch (err) {
+    } catch {
       setError('Could not load the entry code. Please try again.')
-      setLoading(false)
+      setExpiresIn(5)
+      expiresInRef.current = 5
       return null
     } finally {
+      setLoading(false)
       refreshInFlightRef.current = false
     }
   }, [queueId])
@@ -58,17 +56,18 @@ export function QueueQrPage() {
   }, [])
 
   const refreshCode = useCallback(async () => {
-    const c = await fetchCode()
-    if (c) await generateQr(c)
+    const nextCode = await fetchCode()
+    if (nextCode) await generateQr(nextCode)
   }, [fetchCode, generateQr])
 
   useEffect(() => {
     void refreshCode()
-  }, [queueId, refreshCode])
+  }, [refreshCode])
 
-  // Countdown and auto-refresh
+  const hasQr = qrDataUrl !== null
+
   useEffect(() => {
-    if (!showQr()) return
+    if (!hasQr) return
     const interval = setInterval(() => {
       const next = Math.max(0, expiresInRef.current - 1)
       expiresInRef.current = next
@@ -80,29 +79,19 @@ export function QueueQrPage() {
       clearInterval(interval)
       countdownRef.current = null
     }
-  }, [refreshCode])
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (countdownRef.current) clearInterval(countdownRef.current)
-    }
-  }, [])
-
-  const showQr = () => qrDataUrl !== null
+  }, [hasQr, refreshCode])
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950">
-      <header className="flex items-center justify-between px-5 py-4 sm:px-8 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85 sticky top-0 z-20">
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/80 bg-white/85 px-5 py-4 backdrop-blur-md sm:px-8 dark:border-slate-800 dark:bg-slate-950/85">
         <Link
           to="/app/dashboard"
-          onClick={() => navigate('/app/dashboard')}
           className="flex items-center gap-2 rounded-lg px-3 py-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
         >
           <IconArrowLeft className="h-4 w-4" />
           Back to dashboard
         </Link>
-        <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-[12px]">
+        <div className="flex items-center gap-2 text-[12px] text-slate-500 dark:text-slate-400">
           <span>{queueId}</span>
         </div>
       </header>
@@ -143,23 +132,36 @@ export function QueueQrPage() {
               </div>
 
               {code ? (
-                <div className="text-center">
-                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                <div className="w-full text-center">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Entry code
                   </p>
                   <Input
                     value={code}
                     readOnly
-                    className="text-lg font-mono font-bold text-slate-900 dark:text-white bg-transparent border-none focus:ring-0"
+                    className="border-none bg-transparent text-center font-mono text-2xl font-bold tracking-widest text-slate-900 focus:ring-0 dark:text-white"
                   />
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                     Expires in {expiresIn}s · Share the code or QR poster
                   </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() =>
+                      navigator.clipboard
+                        .writeText(code)
+                        .then(() => notify('Entry code copied', 'success'))
+                        .catch(() => notify('Could not copy code', 'error'))
+                    }
+                  >
+                    Copy code
+                  </Button>
                 </div>
               ) : null}
             </div>
 
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
+            <div className="border-t border-slate-100 pt-4 text-center dark:border-slate-800">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Users scan this QR or enter the code at <span className="font-medium">q-in.app/join</span>
               </p>

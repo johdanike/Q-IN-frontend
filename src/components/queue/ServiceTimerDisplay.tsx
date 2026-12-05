@@ -14,22 +14,25 @@ export function ServiceTimerDisplay({ userId, queueId, initialStatus, className 
 
   if (!hasServiceTimer) return null
 
-  const totalAllowedMinutes = status?.totalAllowedMinutes ?? ((status?.serviceTimeMinutes ?? 0) + (status?.gracePeriodMinutes ?? 0))
-  const progress = totalAllowedMinutes > 0 ? (1 - remainingSeconds / (totalAllowedMinutes * 60)) * 100 : 0
+  const totalAllowedMinutes =
+    status?.totalAllowedMinutes ?? (status?.serviceTimeMinutes ?? 0) + (status?.gracePeriodMinutes ?? 0)
+  const totalSeconds = totalAllowedMinutes * 60
+  const safeRemaining = remainingSeconds ?? 0
+  const progress = isTimerRunning && totalSeconds > 0 ? (1 - safeRemaining / totalSeconds) * 100 : 0
 
   return (
-    <div className={cn('rounded-xl border p-4 transition-all duration-300', getTimerBgColor(remainingSeconds), className)}>
-      <div className="flex items-center justify-between mb-3">
+    <div className={cn('rounded-xl border p-4 transition-all duration-300', getTimerBgColor(safeRemaining), className)}>
+      <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className={cn('font-mono text-lg font-bold tabular-nums', getTimerColor(remainingSeconds))}>
-            {formatTime(remainingSeconds)}
+          <span className={cn('font-mono text-lg font-bold tabular-nums', getTimerColor(safeRemaining))}>
+            {formatTime(safeRemaining)}
           </span>
-          {isTimerRunning && (
+          {isTimerRunning ? (
             <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-500 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-green-500" />
             </span>
-          )}
+          ) : null}
         </div>
         <div className="text-right text-sm text-slate-500 dark:text-slate-400">
           <div>Service: {status?.serviceTimeMinutes ?? 0} min</div>
@@ -37,21 +40,25 @@ export function ServiceTimerDisplay({ userId, queueId, initialStatus, className 
         </div>
       </div>
 
-      <div className="h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+      <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
         <div
           className="h-full transition-all duration-300 ease-linear"
           style={{
             width: `${Math.min(100, Math.max(0, progress))}%`,
-            backgroundColor: remainingSeconds <= 10 ? '#ef4444' : remainingSeconds <= 60 ? '#f59e0b' : '#22c55e',
+            backgroundColor: !isTimerRunning
+              ? '#22c55e'
+              : safeRemaining <= 10
+                ? '#ef4444'
+                : safeRemaining <= 60
+                  ? '#f59e0b'
+                  : '#22c55e',
           }}
         />
       </div>
 
       <div className="mt-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-        <span>
-          {status?.isAtFront ? 'Your service time' : 'Front user service time'}
-        </span>
-        {status?.isAtFront && isTimerRunning && (
+        <span>{status?.isAtFront ? 'Your service time' : 'Front user service time'}</span>
+        {status?.isAtFront && isTimerRunning ? (
           <button
             type="button"
             className="text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
@@ -59,7 +66,7 @@ export function ServiceTimerDisplay({ userId, queueId, initialStatus, className 
           >
             Check Out
           </button>
-        )}
+        ) : null}
       </div>
     </div>
   )

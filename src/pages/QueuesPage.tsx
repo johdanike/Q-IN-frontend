@@ -1,5 +1,4 @@
-import { useEffect } from "react"
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { QueueCard } from '../components/QueueCard'
@@ -37,7 +36,7 @@ export function QueuesPage() {
   const [formError, setFormError] = useState<string | null>(null)
 
   const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
-  const today = new Date().toISOString().slice(0, 10)
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date())
   const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
   const hydrateTodayQueues = useQueueStore((state) => state.hydrateTodayQueues)
   const userName = user?.name
@@ -45,11 +44,10 @@ export function QueuesPage() {
   useEffect(() => {
     const hydrate = async () => {
       try {
-        // Admins sync all queues; members sync today's open queues
         await (canManage ? hydrateFromBackend() : hydrateTodayQueues())
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to load queues'
-        notify('Queues failed to load', message, 'SYSTEM')
+        notify(message, 'error')
       }
     }
     void hydrate()
@@ -72,15 +70,15 @@ export function QueuesPage() {
         (queue.description ?? '').toLowerCase().includes(needle) ||
         cohortName.toLowerCase().includes(needle)
       const matchesCohort = cohortFilter === 'all' || queue.cohortId === cohortFilter
-      
-      // Check if user has history in this queue (served or skipped entries)
-      const hasHistory = userName 
-        ? (queue.entries ?? []).some((entry) => 
-            entry.name === userName && (entry.status === 'SERVED' || entry.status === 'SKIPPED'))
+
+      const hasHistory = userName
+        ? (queue.entries ?? []).some(
+            (entry) => entry.name === userName && (entry.status === 'SERVED' || entry.status === 'SKIPPED'),
+          )
         : false
-      
+
       const isJoined = activeTicket?.queueId === queue.id
-      const isOpenToday = (queue.isOpen ?? false) && (!queue.queueDate || queue.queueDate === today)
+      const isOpenToday = Boolean(queue.isOpen) && (!queue.queueDate || queue.queueDate === today)
 
       const matchesTab =
         tab === 'all'
@@ -99,7 +97,7 @@ export function QueuesPage() {
     const name = form.name.trim() || 'General Queue'
     const capacity = Math.max(1, Number(form.capacity) || 20)
     const serviceTimeMinutes = Math.max(1, Number(form.serviceTimeMinutes) || 5)
-    const gracePeriodMinutes = Math.max(0, Number(form.gracePeriodMinutes) || 1)
+    const gracePeriodMinutes = Math.max(0, Number(form.gracePeriodMinutes) || 0)
     setFormError(null)
     try {
       await addQueue({
@@ -111,7 +109,7 @@ export function QueuesPage() {
         serviceTimeMinutes,
         gracePeriodMinutes,
       })
-      notify('Queue created')
+      notify('Queue created', 'success')
       setModalOpen(false)
       setForm({ name: '', capacity: '20', recurring: false, serviceTimeMinutes: 5, gracePeriodMinutes: 1 })
     } catch (error) {
@@ -121,9 +119,23 @@ export function QueuesPage() {
 
   const tabs: Array<{ id: Tab; label: string; count: number }> = [
     { id: 'all', label: 'All', count: queues.length },
-    { id: 'open', label: "Today's open", count: queues.filter((q) => q.isOpen && (!q.queueDate || q.queueDate === today)).length },
+    {
+      id: 'open',
+      label: "Today's open",
+      count: queues.filter((queue) => queue.isOpen && (!queue.queueDate || queue.queueDate === today)).length,
+    },
     { id: 'joined', label: 'Joined', count: activeTicket ? 1 : 0 },
-    { id: 'history', label: 'History', count: userName ? queues.filter((q) => (q.entries ?? []).some((e) => e.name === userName && (e.status === 'SERVED' || e.status === 'SKIPPED'))).length : 0 },
+    {
+      id: 'history',
+      label: 'History',
+      count: userName
+        ? queues.filter((queue) =>
+            (queue.entries ?? []).some(
+              (entry) => entry.name === userName && (entry.status === 'SERVED' || entry.status === 'SKIPPED'),
+            ),
+          ).length
+        : 0,
+    },
   ]
 
   return (
@@ -162,7 +174,9 @@ export function QueuesPage() {
               <span
                 className={cn(
                   'rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
-                  tab === item.id ? 'bg-white/15 text-white dark:bg-slate-900/10 dark:text-slate-700' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+                  tab === item.id
+                    ? 'bg-white/15 text-white dark:bg-slate-900/10 dark:text-slate-700'
+                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
                 )}
               >
                 {item.count}
@@ -187,15 +201,19 @@ export function QueuesPage() {
 
       {filtered.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {filtered.map((queue) => (
-              <QueueCard
-                key={queue.id}
-                queue={queue}
-                cohortName={queue.queueDate ? `Date: ${queue.queueDate}` : (cohorts?.find((cohort) => cohort.id === queue.cohortId)?.name ?? 'Queue')}
-                joined={activeTicket?.queueId === queue.id}
-                userId={user?.id ?? ''}
-              />
-            ))}
+          {filtered.map((queue) => (
+            <QueueCard
+              key={queue.id}
+              queue={queue}
+              cohortName={
+                queue.queueDate
+                  ? `Date: ${queue.queueDate}`
+                  : cohorts?.find((cohort) => cohort.id === queue.cohortId)?.name ?? 'Queue'
+              }
+              joined={activeTicket?.queueId === queue.id}
+              userId={user?.id ?? ''}
+            />
+          ))}
         </div>
       ) : (
         <Card>
@@ -250,7 +268,9 @@ export function QueuesPage() {
               min={1}
               max={120}
               value={form.serviceTimeMinutes}
-              onChange={(event) => setForm({ ...form, serviceTimeMinutes: Number(event.target.value) || 5 })}
+              onChange={(event) =>
+                setForm({ ...form, serviceTimeMinutes: Math.max(1, Number(event.target.value) || 1) })
+              }
             />
             <Input
               label="Grace period (minutes)"
@@ -259,7 +279,10 @@ export function QueuesPage() {
               min={0}
               max={30}
               value={form.gracePeriodMinutes}
-              onChange={(event) => setForm({ ...form, gracePeriodMinutes: Number(event.target.value) || 1 })}
+              onChange={(event) => {
+                const raw = event.target.value
+                setForm({ ...form, gracePeriodMinutes: raw === '' ? 0 : Math.max(0, Number(raw)) })
+              }}
             />
           </div>
           <label className="flex items-center gap-2.5 text-[13px] text-slate-700 dark:text-slate-300">
