@@ -229,8 +229,8 @@ export function QueueDetailPage() {
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
   const isMine = activeTicket?.queueId === queue.id
   const position = activeTicket && isMine ? positionOf(queue, activeTicket.entryId) : 0
-  const eta = waitMinutes(position, queue.avgServiceMinutes)
-  const hasServiceTimer = queue.serviceTimeMinutes && queue.serviceTimeMinutes > 0
+  const eta = waitMinutes(position, queue.avgServiceMinutes ?? 0)
+  const hasServiceTimer = (queue.serviceTimeMinutes ?? 0) > 0
 
   // Use real-time occupancy data from backend
   const waitingCount = queue.currentOccupants ?? 0
