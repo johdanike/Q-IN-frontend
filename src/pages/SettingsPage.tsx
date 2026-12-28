@@ -20,6 +20,7 @@ import { usersApi } from '../api'
 import { useUiStore } from '../stores/ui'
 import { terminateSession } from '../session/sessionTermination'
 import { uploadProfilePicture, setCachedProfilePictureUrl } from '../lib/api'
+import { shrinkImage } from '../lib/shrinkImage'
 
 export function SettingsPage() {
   const user = useAuthStore((state) => state.user)
@@ -64,20 +65,18 @@ export function SettingsPage() {
 
   const onPickPhoto = async (file: File | undefined) => {
     if (!file || !user) return
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
-      notify('Use a JPEG, PNG, or WebP image.', 'error')
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      notify('Image must be 5 MB or smaller.', 'error')
+    const picture = await shrinkImage(file).catch(() => null)
+    if (!picture) {
+      notify('That picture could not be opened. Try a JPEG, PNG or WebP image.', 'error')
+      if (fileRef.current) fileRef.current.value = ''
       return
     }
     const previous = user.profilePictureUrl ?? user.avatar ?? null
-    const preview = URL.createObjectURL(file)
+    const preview = URL.createObjectURL(picture)
     setProfilePicture(preview)
     setUploading(true)
     try {
-      const url = await uploadProfilePicture(user.id, file)
+      const url = await uploadProfilePicture(user.id, picture)
       if (url) {
         setCachedProfilePictureUrl(user.id, url)
         setProfilePicture(url)
@@ -123,7 +122,7 @@ export function SettingsPage() {
                   <input
                     ref={fileRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/*"
                     className="hidden"
                     onChange={(e) => void onPickPhoto(e.target.files?.[0])}
                   />

@@ -189,6 +189,16 @@ function requireSession(action: string): string {
   return tokens.userId
 }
 
+export interface QueueInput {
+  name: string
+  capacity: number
+  recurring?: boolean
+  serviceTimeMinutes?: number
+  gracePeriodMinutes?: number
+  opensAt?: string
+  closesAt?: string
+}
+
 interface QueueState extends PersistedData {
   lastJoinError: string | null
   /** Why the last sync failed, or null when the data is current. */
@@ -217,16 +227,9 @@ interface QueueState extends PersistedData {
   enableCohort: (id: string) => Promise<void>
   disableCohort: (id: string) => Promise<void>
   deleteCohort: (id: string) => Promise<void>
-  addQueue: (input: {
-    name: string
-    capacity: number
-    recurring?: boolean
-    serviceTimeMinutes?: number
-    gracePeriodMinutes?: number
-    opensAt?: string
-    closesAt?: string
-  }) => Promise<void>
-  updateQueueCapacity: (queueId: string, capacity: number) => Promise<void>
+  addQueue: (input: QueueInput) => Promise<void>
+  /** Saves all settings at once; the ones left out are removed. */
+  updateQueue: (queueId: string, input: QueueInput) => Promise<void>
   updateQueueServiceTime: (queueId: string, serviceTimeMinutes: number, gracePeriodMinutes: number) => Promise<void>
   updateQueueHours: (queueId: string, opensAt: string, closesAt: string) => Promise<void>
   deleteQueue: (queueId: string) => Promise<void>
@@ -480,10 +483,20 @@ export const useQueueStore = create<QueueState>((set, get) => {
       commit({ queues: upsertQueue(get().queues, created) })
     },
 
-    updateQueueCapacity: async (queueId, capacity) => {
-      requireSession('update queue capacity')
-      await queuesApi.updateCapacity(queueId, capacity)
-      patchQueue(queueId, { capacity })
+    updateQueue: async (queueId, input) => {
+      requireSession('edit queues')
+      const saved = await queuesApi.update(queueId, {
+        name: input.name,
+        maxCapacity: input.capacity,
+        recurring: Boolean(input.recurring),
+        serviceTimeMinutes: input.serviceTimeMinutes ?? null,
+        gracePeriodMinutes: input.gracePeriodMinutes ?? null,
+        opensAt: input.opensAt || null,
+        closesAt: input.closesAt || null,
+      })
+      // New hours can open or close the queue at once, so take the server's version of it.
+      const updated = normalizeBackendQueue(saved)
+      if (updated) commit({ queues: upsertQueue(get().queues, updated) })
     },
 
     updateQueueServiceTime: async (queueId, serviceTimeMinutes, gracePeriodMinutes) => {
@@ -510,6 +523,11 @@ export const useQueueStore = create<QueueState>((set, get) => {
     },
   }
 })
+
+/** Whether a queue can still be changed: earlier days' queues are finished. */
+export function isEditable(queue: Queue, date = todayISO()): boolean {
+  return !queue.queueDate || queue.queueDate === date
+}
 
 export function totalWaiting(queues: Queue[]): number {
   return queues.reduce((sum, queue) => sum + (queue.currentOccupants ?? 0), 0)

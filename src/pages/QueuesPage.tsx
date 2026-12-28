@@ -2,16 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { QueueCard } from '../components/QueueCard'
-import { Badge, Button, Card, EmptyState, Input, Modal } from '../components/ui'
+import { QueueFormModal } from '../components/queue/QueueFormModal'
+import { Badge, Button, Card, EmptyState } from '../components/ui'
 import { IconPlus, IconQueue, IconSearch } from '../components/icons'
 import { useAuthStore } from '../stores/auth'
 import { todayISO, useQueueStore } from '../stores/queue'
 import { SwapHistory } from '../features/queue-swap/components/SwapHistory'
 import { fetchMyHistory, type QueueRecord } from '../lib/api'
 import { OUTCOMES } from '../lib/outcomes'
-import { useUiStore } from '../stores/ui'
 import { cn, formatDate, formatTime } from '../lib/utils'
-import { hoursError } from '../lib/queueHours'
 
 type Tab = 'all' | 'open' | 'joined' | 'history'
 
@@ -20,26 +19,12 @@ export function QueuesPage() {
   const navigate = useNavigate()
   const queues = useQueueStore((state) => state.queues)
   const activeTicket = useQueueStore((state) => state.activeTicket)
-  const addQueue = useQueueStore((state) => state.addQueue)
   const user = useAuthStore((state) => state.user)
-  const notify = useUiStore((state) => state.notify)
 
   const q = params.get('q') ?? ''
   const tab = (params.get('tab') as Tab | null) ?? 'all'
 
   const [modalOpen, setModalOpen] = useState(false)
-  const [form, setForm] = useState({
-    name: '',
-    capacity: '20',
-    recurring: false,
-    serviceTimeMinutes: 5,
-    gracePeriodMinutes: 1,
-    opensAt: '',
-    closesAt: '',
-  })
-  const [creating, setCreating] = useState(false)
-  const [formError, setFormError] = useState<string | null>(null)
-
   const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
   const today = todayISO()
   const [history, setHistory] = useState<QueueRecord[]>([])
@@ -71,37 +56,6 @@ export function QueuesPage() {
       return matchesSearch && matchesTab
     })
   }, [queues, q, tab, activeTicket, today])
-
-  const submitQueue = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (creating) return
-    const wrongHours = hoursError(form.opensAt, form.closesAt)
-    if (wrongHours) return setFormError(wrongHours)
-    setCreating(true)
-    const name = form.name.trim() || 'General Queue'
-    const capacity = Math.max(1, Number(form.capacity) || 20)
-    const serviceTimeMinutes = Math.max(1, Number(form.serviceTimeMinutes) || 5)
-    const gracePeriodMinutes = Math.max(0, Number(form.gracePeriodMinutes) || 0)
-    setFormError(null)
-    try {
-      await addQueue({
-        name,
-        capacity,
-        recurring: form.recurring,
-        serviceTimeMinutes,
-        gracePeriodMinutes,
-        opensAt: form.opensAt,
-        closesAt: form.closesAt,
-      })
-      notify('Queue created', 'success')
-      setModalOpen(false)
-      setForm({ name: '', capacity: '20', recurring: false, serviceTimeMinutes: 5, gracePeriodMinutes: 1, opensAt: '', closesAt: '' })
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Failed to create queue')
-    } finally {
-      setCreating(false)
-    }
-  }
 
   const tabs: Array<{ id: Tab; label: string; count: number }> = [
     { id: 'all', label: 'All', count: queues.length },
@@ -206,98 +160,7 @@ export function QueuesPage() {
         </Card>
       )}
 
-      <Modal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Create a queue"
-        description="Create today's queue instance. Recurring queues create a fresh open instance each day with the same name."
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={submitQueue} loading={creating}>
-              Create queue
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={submitQueue} className="space-y-4">
-          <Input
-            label="Queue name"
-            name="queue-name"
-            placeholder="General Queue"
-            value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-          />
-          <Input
-            label="Max capacity"
-            name="queue-capacity"
-            type="number"
-            min={1}
-            value={form.capacity}
-            onChange={(event) => setForm({ ...form, capacity: event.target.value })}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Service time (minutes)"
-              name="queue-service-time"
-              type="number"
-              min={1}
-              max={120}
-              value={form.serviceTimeMinutes}
-              onChange={(event) =>
-                setForm({ ...form, serviceTimeMinutes: Math.max(1, Number(event.target.value) || 1) })
-              }
-            />
-            <Input
-              label="Grace period (minutes)"
-              name="queue-grace-period"
-              type="number"
-              min={0}
-              max={30}
-              value={form.gracePeriodMinutes}
-              onChange={(event) => {
-                const raw = event.target.value
-                setForm({ ...form, gracePeriodMinutes: raw === '' ? 0 : Math.max(0, Number(raw)) })
-              }}
-            />
-          </div>
-          <div>
-            <div className="grid grid-cols-2 gap-3">
-              <Input
-                label="Opens at (optional)"
-                name="queue-opens-at"
-                type="time"
-                value={form.opensAt}
-                onChange={(event) => setForm({ ...form, opensAt: event.target.value })}
-              />
-              <Input
-                label="Closes at (optional)"
-                name="queue-closes-at"
-                type="time"
-                value={form.closesAt}
-                onChange={(event) => setForm({ ...form, closesAt: event.target.value })}
-              />
-            </div>
-            <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">
-              Nigerian time. The queue opens and closes by itself, and a recurring queue keeps these hours every day.
-            </p>
-          </div>
-          <label className="flex items-center gap-2.5 text-[13px] text-slate-700 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={form.recurring}
-              onChange={(e) => setForm({ ...form, recurring: e.target.checked })}
-              className="h-4 w-4 rounded border-slate-300 text-brand-600"
-            />
-            Use every day / frequently used (recurring daily)
-          </label>
-          {formError ? (
-            <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{formError}</p>
-          ) : null}
-        </form>
-      </Modal>
+      {modalOpen ? <QueueFormModal onClose={() => setModalOpen(false)} /> : null}
     </div>
   )
 }

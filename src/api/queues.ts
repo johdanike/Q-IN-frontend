@@ -8,6 +8,17 @@ export interface CreateQueueRequest {
   recurring?: boolean
 }
 
+export interface QueueSettings {
+  name: string
+  maxCapacity: number
+  recurring: boolean
+  serviceTimeMinutes: number | null
+  gracePeriodMinutes: number | null
+  /** "HH:mm" in Lagos time. */
+  opensAt: string | null
+  closesAt: string | null
+}
+
 export interface QueueStats {
   currentOccupancy: number
   availableSpace: number
@@ -78,8 +89,9 @@ export const queuesApi = {
     return api.post<void>(API_ENDPOINTS.queues.close(queueId))
   },
 
-  async updateCapacity(queueId: string, capacity: number): Promise<void> {
-    return api.put<void>(API_ENDPOINTS.queues.updateCapacity(queueId, capacity))
+  /** Saves all of a queue's settings. A missing time or hour removes it. Returns the queue as it is now. */
+  async update(queueId: string, settings: QueueSettings): Promise<unknown> {
+    return api.put<unknown>(API_ENDPOINTS.queues.update(queueId), settings)
   },
 
   async updateServiceTime(queueId: string, serviceTimeMinutes: number, gracePeriodMinutes: number): Promise<void> {
