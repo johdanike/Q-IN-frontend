@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
-import { useEffect, useState } from 'react'
 import { Logo } from '../components/Logo'
+import { InstallButton } from '../components/InstallApp'
 import { LiveTotals } from '../components/LiveTotals'
 import { Badge, Button, Card } from '../components/ui'
 import { useAuthStore } from '../stores/auth'
@@ -179,7 +179,7 @@ export function LandingPage() {
                     </Link>
                   </>
                 )}
-                <DownloadButton />
+                <InstallButton size="lg" variant="outline" />
               </div>
 
               <p className="mt-4 flex items-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400">
@@ -401,62 +401,5 @@ export function LandingPage() {
         </div>
       </footer>
     </div>
-  )
-}
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
-}
-
-function DownloadButton() {
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
-  const [showInstall, setShowInstall] = useState(false)
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      event.preventDefault()
-      setInstallPrompt(event as BeforeInstallPromptEvent)
-      setShowInstall(true)
-    }
-    window.addEventListener('beforeinstallprompt', handler)
-    return () => window.removeEventListener('beforeinstallprompt', handler)
-  }, [])
-
-  const handleInstall = async () => {
-    if (!installPrompt) return
-    await installPrompt.prompt()
-    const { outcome } = await installPrompt.userChoice
-    setShowInstall(outcome === 'accepted')
-    setInstallPrompt(null)
-  }
-
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
-
-  return (
-    <>
-      {showInstall && !isIOS ? (
-        <button
-          type="button"
-          onClick={handleInstall}
-          className="fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/30 hover:bg-brand-700 transition-all animate-bounce"
-          aria-label="Install Q-In app"
-        >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" x2="12" y1="15" y2="3" />
-          </svg>
-          <span className="absolute -top-4 right-1/2 -translate-x-1/2 px-2 py-1 rounded bg-slate-900 text-xs text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity group">
-            Install app
-          </span>
-        </button>
-      ) : null}
-      {isIOS && !window.matchMedia('(display-mode: standalone)').matches ? (
-        <p className="mt-4 text-[11px] text-slate-500 dark:text-slate-400 text-center">
-          Tap <span className="font-semibold">Share</span> → <span className="font-semibold">Add to Home Screen</span> to install Q-In.
-        </p>
-      ) : null}
-    </>
   )
 }

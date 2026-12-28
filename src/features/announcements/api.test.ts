@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api-client'
-import { saveAnnouncement } from './api'
+import { pinAnnouncement, saveAnnouncement } from './api'
 
-vi.mock('../../lib/api-client', () => ({ apiClient: { post: vi.fn(), put: vi.fn() } }))
+vi.mock('../../lib/api-client', () => ({ apiClient: { post: vi.fn(), put: vi.fn(), delete: vi.fn() } }))
 
 const input = { title: 'Closed Friday', message: 'Public holiday', category: 'IMPORTANT' as const }
 
@@ -21,5 +21,14 @@ describe('saveAnnouncement', () => {
     await saveAnnouncement({ id: 'a-1', ...input })
     expect(apiClient.put).toHaveBeenCalledWith('/api/announcements/a-1', input)
     expect(apiClient.post).not.toHaveBeenCalled()
+  })
+})
+
+describe('pinAnnouncement', () => {
+  it('pins and unpins', async () => {
+    await pinAnnouncement({ id: 'a-1', pinned: true })
+    expect(apiClient.put).toHaveBeenCalledWith('/api/announcements/a-1/pin')
+    await pinAnnouncement({ id: 'a-1', pinned: false })
+    expect(apiClient.delete).toHaveBeenCalledWith('/api/announcements/a-1/pin')
   })
 })
