@@ -6,6 +6,7 @@ import {
   IconArrowLeft,
   IconCheckCircle,
   IconClock,
+  IconEdit,
   IconPause,
   IconPlay,
   IconQueue,
@@ -13,9 +14,10 @@ import {
 } from '../components/icons'
 import { cn, formatTime, formatWait, timeAgo, waitMinutes } from '../lib/utils'
 import { useAuthStore } from '../stores/auth'
-import { joinResultMessage, useQueueStore } from '../stores/queue'
+import { isEditable, joinResultMessage, useQueueStore } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
 import { hoursError, hoursLabel } from '../lib/queueHours'
+import { QueueFormModal } from '../components/queue/QueueFormModal'
 import { ServiceTimerDisplay } from '../components/queue/ServiceTimerDisplay'
 import { TicketActions } from '../components/queue/TicketActions'
 import { fetchQueueHistory, type QueueRecord } from '../lib/api'
@@ -46,6 +48,7 @@ export function QueueDetailPage() {
 
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [history, setHistory] = useState<QueueRecord[]>([])
   const [swapTarget, setSwapTarget] = useState<QueueEntry | null>(null)
 
@@ -148,6 +151,16 @@ export function QueueDetailPage() {
             </Badge>
             {isAdmin ? (
               <>
+                {isEditable(queue) ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<IconEdit className="h-4 w-4" />}
+                    onClick={() => setEditing(true)}
+                  >
+                    Edit queue
+                  </Button>
+                ) : null}
                 <Button
                   variant="outline"
                   size="sm"
@@ -393,6 +406,7 @@ export function QueueDetailPage() {
           onClose={() => setSwapTarget(null)}
         />
       ) : null}
+      {editing ? <QueueFormModal queue={queue} onClose={() => setEditing(false)} /> : null}
     </div>
   )
 }

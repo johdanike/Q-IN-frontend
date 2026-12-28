@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   fetchAllQueues: vi.fn(),
   fetchTodayQueues: vi.fn(),
   fetchCohorts: vi.fn(),
-  updateCapacity: vi.fn(),
+  updateQueue: vi.fn(),
   push: vi.fn(),
 }))
 
@@ -45,6 +45,7 @@ vi.mock('../lib/api', () => ({
   createQueueOnBackend: mocks.createQueueOnBackend,
   fetchCohorts: mocks.fetchCohorts,
   closeQueue: mocks.closeQueue,
+  normalizeBackendQueue: (queue: unknown) => queue,
   saveTokens: vi.fn(),
   getCachedProfilePictureUrl: vi.fn(() => null),
   setCachedProfilePictureUrl: vi.fn(),
@@ -75,13 +76,13 @@ vi.mock('../api', () => ({
     deleteCohort: vi.fn(),
   },
   queuesApi: {
-    updateCapacity: mocks.updateCapacity,
+    update: mocks.updateQueue,
   },
 }))
 
 import { cohortsApi } from '../api'
 import { loadJSON } from '../lib/persist'
-import { mapBackendUserToEntry, migrateStorage, useQueueStore } from './queue'
+import { isEditable, mapBackendUserToEntry, migrateStorage, useQueueStore } from './queue'
 
 const TOKENS = { accessToken: 'access', refreshToken: '', userId: 'u-1' }
 
@@ -110,7 +111,6 @@ describe('queue store mutation results', () => {
     mocks.fetchAllQueues.mockResolvedValue({ queues: [], message: '', numberOfQueues: 0 })
     mocks.fetchTodayQueues.mockResolvedValue({ queues: [], message: '', numberOfQueues: 0 })
     mocks.fetchCohorts.mockResolvedValue([])
-    mocks.updateCapacity.mockResolvedValue(undefined)
     useQueueStore.setState({
       queues: [makeQueue('q-1', true)],
       cohorts: [],
@@ -195,29 +195,37 @@ describe('queue store mutation results', () => {
     expect(mocks.push).not.toHaveBeenCalled()
   })
 
-  it('passes queueId and capacity to the backend and updates local capacity on success', async () => {
-    await expect(useQueueStore.getState().updateQueueCapacity('q-1', 42)).resolves.toBeUndefined()
+  it('saves every queue setting and shows what the backend saved', async () => {
+    mocks.updateQueue.mockResolvedValueOnce({ id: 'q-1', name: 'Front desk', maxCapacity: 42, isOpen: false, isFull: false })
 
-    expect(mocks.updateCapacity).toHaveBeenCalledWith('q-1', 42)
-    expect(useQueueStore.getState().queues[0].capacity).toBe(42)
+    await useQueueStore.getState().updateQueue('q-1', { name: 'Front desk', capacity: 42, recurring: true, opensAt: '08:00', closesAt: '' })
+
+    expect(mocks.updateQueue).toHaveBeenCalledWith('q-1', {
+      name: 'Front desk',
+      maxCapacity: 42,
+      recurring: true,
+      serviceTimeMinutes: null,
+      gracePeriodMinutes: null,
+      opensAt: '08:00',
+      closesAt: null,
+    })
+    expect(useQueueStore.getState().queues[0]).toMatchObject({ name: 'Front desk', capacity: 42, isOpen: false })
   })
 
-  it('propagates capacity update failures without changing local state', async () => {
-    mocks.updateCapacity.mockRejectedValueOnce(new Error('bad capacity'))
-
-    await expect(useQueueStore.getState().updateQueueCapacity('q-1', 99)).rejects.toThrow('bad capacity')
-
-    expect(mocks.updateCapacity).toHaveBeenCalledWith('q-1', 99)
+  it('keeps the queue as it was when saving fails or nobody is signed in', async () => {
+    mocks.updateQueue.mockRejectedValueOnce(new Error('name taken'))
+    await expect(useQueueStore.getState().updateQueue('q-1', { name: 'x', capacity: 99 })).rejects.toThrow('name taken')
     expect(useQueueStore.getState().queues[0].capacity).toBe(10)
+
+    mocks.loadTokens.mockReturnValue(null)
+    await expect(useQueueStore.getState().updateQueue('q-1', { name: 'x', capacity: 99 })).rejects.toThrow('Please sign in to edit queues')
+    expect(mocks.updateQueue).toHaveBeenCalledTimes(1)
   })
 
-  it('throws when capacity is updated without authentication', async () => {
-    mocks.loadTokens.mockReturnValue(null)
-
-    await expect(useQueueStore.getState().updateQueueCapacity('q-1', 12)).rejects.toThrow(
-      'Please sign in to update queue capacity',
-    )
-    expect(mocks.updateCapacity).not.toHaveBeenCalled()
+  it('only offers editing for queues of today', () => {
+    const queue = makeQueue('q-1', true)
+    expect(isEditable({ ...queue, queueDate: '2026-12-28' }, '2026-12-28')).toBe(true)
+    expect(isEditable({ ...queue, queueDate: '2026-12-27' }, '2026-12-28')).toBe(false)
   })
 })
 

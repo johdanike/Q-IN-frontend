@@ -35,9 +35,10 @@ import { fetchTodaySummary, type TodaySummary } from '../lib/api'
 import { averageService, cn, timeAgo } from '../lib/utils'
 import { hoursLabel } from '../lib/queueHours'
 import { useAuthStore } from '../stores/auth'
-import { totalWaiting, useQueueStore } from '../stores/queue'
+import { isEditable, totalWaiting, useQueueStore } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
 import { superAdminApi, queuesApi } from '../api'
+import { QueueFormModal } from '../components/queue/QueueFormModal'
 import { WebhooksPanel } from '../components/admin/WebhooksPanel'
 
 function adminName(admin: AdminRecord): string {
@@ -56,7 +57,6 @@ export function AdminPage() {
   const [tab, setTab] = useState<TabId>(() => (new URLSearchParams(window.location.search).get('tab') as TabId) ?? 'queues')
   const queues = useQueueStore((state) => state.queues)
   const toggleQueue = useQueueStore((state) => state.toggleQueue)
-  const updateQueueCapacity = useQueueStore((state) => state.updateQueueCapacity)
   const deleteQueue = useQueueStore((state) => state.deleteQueue)
   const notify = useUiStore((state) => state.notify)
   const currentUser = useAuthStore((state) => state.user)
@@ -77,9 +77,8 @@ export function AdminPage() {
   const [createdAdmin, setCreatedAdmin] = useState<{ email: string; tempPin: string } | null>(null)
   const [removingAdmin, setRemovingAdmin] = useState<AdminRecord | null>(null)
   const [promoteError, setPromoteError] = useState<string | null>(null)
-  const [capacityOpen, setCapacityOpen] = useState(false)
-  const [capacityQueue, setCapacityQueue] = useState<{ id: string; name: string; capacity: number } | null>(null)
-  const [capacityValue, setCapacityValue] = useState('')
+  const [editingQueueId, setEditingQueueId] = useState<string | null>(null)
+  const editingQueue = queues.find((queue) => queue.id === editingQueueId)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteQueueId, setDeleteQueueId] = useState<string | null>(null)
 
@@ -221,28 +220,6 @@ export function AdminPage() {
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Failed to delete admin', 'error')
     }
-  }
-
-  const openCapacityModal = (queue: { id: string; name: string; capacity: number }) => {
-    setCapacityQueue(queue)
-    setCapacityValue(String(queue.capacity ?? 0))
-    setCapacityOpen(true)
-  }
-
-  const submitCapacity = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!capacityQueue) return
-    const newCapacity = Math.max(1, Number(capacityValue) || 1)
-    try {
-      await updateQueueCapacity(capacityQueue.id, newCapacity)
-      notify(`Capacity updated to ${newCapacity}`)
-    } catch (error) {
-      notify(error instanceof Error ? error.message : 'Failed to update capacity', 'error')
-      return
-    }
-    setCapacityOpen(false)
-    setCapacityQueue(null)
-    setCapacityValue('')
   }
 
   const openDeleteModal = (queueId: string) => {
@@ -420,13 +397,15 @@ export function AdminPage() {
                         </td>
                         <td className="px-5 py-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              leftIcon={<IconEdit className="h-3.5 w-3.5" />}
-                              onClick={() => openCapacityModal({ id: queue.id, name: queue.name, capacity: queue.capacity ?? 0 })}
-                              aria-label={`Edit capacity for ${queue.name}`}
-                            />
+                            {isEditable(queue) ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                leftIcon={<IconEdit className="h-3.5 w-3.5" />}
+                                onClick={() => setEditingQueueId(queue.id)}
+                                aria-label={`Edit ${queue.name}`}
+                              />
+                            ) : null}
                             <Button
                               size="sm"
                               variant="outline"
@@ -823,49 +802,7 @@ export function AdminPage() {
         </p>
       </Modal>
 
-      <Modal
-        open={capacityOpen}
-        onClose={() => {
-          setCapacityOpen(false)
-          setCapacityQueue(null)
-          setCapacityValue('')
-        }}
-        title="Update queue capacity"
-        description="Set the maximum number of people allowed in this queue."
-        footer={
-          <>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setCapacityOpen(false)
-                setCapacityQueue(null)
-                setCapacityValue('')
-              }}
-            >
-              Cancel
-            </Button>
-            <Button onClick={submitCapacity}>Save capacity</Button>
-          </>
-        }
-      >
-        <form onSubmit={submitCapacity} className="space-y-4">
-          <Input
-            label="Capacity"
-            name="queue-capacity"
-            type="number"
-            min="1"
-            placeholder="20"
-            value={capacityValue}
-            onChange={(event) => setCapacityValue(event.target.value)}
-            required
-          />
-          {capacityQueue ? (
-            <p className="text-[13px] text-slate-500 dark:text-slate-400">
-              Current capacity: <span className="font-medium">{capacityQueue.capacity}</span>
-            </p>
-          ) : null}
-        </form>
-      </Modal>
+      {editingQueue ? <QueueFormModal key={editingQueue.id} queue={editingQueue} onClose={() => setEditingQueueId(null)} /> : null}
 
       <Modal
         open={deleteOpen}
