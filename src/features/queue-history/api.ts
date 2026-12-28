@@ -4,6 +4,7 @@ import { apiClient } from '../../lib/api-client'
 import type { QueueRecord } from '../../lib/api'
 import type { ExportCell } from '../../lib/exportTable'
 import { OUTCOMES } from '../../lib/outcomes'
+import { formatDate } from '../../lib/utils'
 
 export type Outcome = QueueRecord['outcome']
 
@@ -51,13 +52,18 @@ export interface VisitDetails {
 export interface HistoryFilter {
   q: string
   outcome: Outcome | ''
+  /** Days as yyyy-mm-dd, both included; empty for no limit. People still waiting count as today. */
+  from: string
+  to: string
 }
 
 const BASE = '/api/queue/history'
 
-function fetchPage({ q, outcome }: HistoryFilter, page: number, size: number): Promise<HistoryPage> {
+function fetchPage({ q, outcome, from, to }: HistoryFilter, page: number, size: number): Promise<HistoryPage> {
   const params = new URLSearchParams({ q, page: String(page), size: String(size) })
   if (outcome) params.set('outcome', outcome)
+  if (from) params.set('from', from)
+  if (to) params.set('to', to)
   return apiClient.get<HistoryPage>(`${BASE}?${params}`, true)
 }
 
@@ -89,6 +95,15 @@ export async function fetchAllVisits(filter: HistoryFilter): Promise<Visit[]> {
     visits.push(...(await fetchPage(filter, page, 500)).finished)
   }
   return visits
+}
+
+/** The chosen days in words, for the top of an export. */
+export function periodLabel({ from, to }: Pick<HistoryFilter, 'from' | 'to'>): string | null {
+  // Midday keeps the date the same in every time zone.
+  const day = (value: string) => formatDate(`${value}T12:00:00`)
+  if (from && to) return from === to ? day(from) : `${day(from)} to ${day(to)}`
+  if (from) return `from ${day(from)}`
+  return to ? `up to ${day(to)}` : null
 }
 
 export function minutesSpent(visit: Visit): number | null {

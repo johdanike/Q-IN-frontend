@@ -384,7 +384,7 @@ export function LandingPage() {
       <footer className="border-t border-slate-100 py-8 dark:border-slate-800">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6 lg:px-8">
           <Logo />
-          <p className="text-[12px] text-slate-400 dark:text-slate-500">
+          <p className="text-[12px] text-slate-500 dark:text-slate-400">
             © {new Date().getFullYear()} Q-In · Queueni. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4 text-[12.5px] font-medium">

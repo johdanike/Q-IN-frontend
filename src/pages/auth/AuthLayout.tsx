@@ -123,7 +123,7 @@ export function AuthLayout({
           </div>
         </div>
 
-          <div className="mx-auto w-full max-w-[400px] text-center text-[11px] text-slate-400 dark:text-slate-500">
+          <div className="mx-auto w-full max-w-[400px] text-center text-[11px] text-slate-500 dark:text-slate-400">
             <Link to="/" className="hover:text-slate-600 dark:hover:text-slate-300">
               Q-In
             </Link>

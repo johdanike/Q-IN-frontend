@@ -159,7 +159,7 @@ function NavGroup({
 }) {
   return (
     <div>
-      <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
+      <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
         {label}
       </p>
       <ul className="space-y-1">

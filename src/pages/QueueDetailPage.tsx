@@ -256,7 +256,7 @@ export function QueueDetailPage() {
                             {entry.position}
                           </span>
                           <Avatar name={entry.name} src={entry.avatar} size="sm" />
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-32 flex-1">
                             <p className="truncate text-[13.5px] font-medium text-slate-900 dark:text-white">
                               {entry.name}
                               {isMe ? (
@@ -280,7 +280,7 @@ export function QueueDetailPage() {
                             </Button>
                           ) : null}
                           {isAdmin && entry.userId ? (
-                            <div className="flex items-center gap-1">
+                            <div className="ml-auto flex items-center gap-1">
                               <Button
                                 size="sm"
                                 variant="ghost"

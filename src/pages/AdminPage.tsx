@@ -405,7 +405,7 @@ export function AdminPage() {
                           >
                             {queue.name}
                           </Link>
-                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             {queue.capacity ?? 0} capacity{queue.queueDate ? ` · ${queue.queueDate}` : ''}
                             {queue.recurring ? ' · Recurring daily' : ''}
                             {hoursLabel(queue) ? ` · ${hoursLabel(queue)}` : ''}
@@ -614,7 +614,7 @@ export function AdminPage() {
                               <Badge tone="success" className="w-fit text-[10px]">
                                 {admin.deviceName ?? 'Bound'}
                               </Badge>
-                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400">
                                 {admin.deviceBoundAt ? timeAgo(admin.deviceBoundAt) : 'Unknown'}
                               </span>
                             </div>

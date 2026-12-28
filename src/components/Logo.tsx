@@ -33,7 +33,7 @@ export function Logo({
           <span
             className={cn(
               'mt-0.5 text-[10px] font-medium uppercase tracking-[0.18em]',
-              inverted ? 'text-white/60' : 'text-slate-400 dark:text-slate-500',
+              inverted ? 'text-white/60' : 'text-slate-500 dark:text-slate-400',
             )}
           >
             Queue management
