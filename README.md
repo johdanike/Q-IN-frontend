@@ -25,6 +25,12 @@ Open **http://localhost:5173**. The dev server forwards `/api` and `/ws` to the 
 
 With the backend's `local` profile, verification codes and reset links appear in the backend's console instead of being emailed.
 
+## Keeping secrets out of GitHub
+
+`npm install` turns on a check that stops a push containing a password, key or token. GitHub runs the same check on every push. Keep real values in `.env.local` or in Vercel's settings.
+
+Everything starting with `VITE_` ends up in the public site, so never put a secret there.
+
 ## What's inside
 
 - **Members**: register, verify email, join by code or QR, live position and wait, check in, service countdown, swap places, history, chat with mentions.
