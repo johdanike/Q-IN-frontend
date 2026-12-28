@@ -17,6 +17,7 @@ import { DashboardPage } from './pages/DashboardPage'
 import { QueuesPage } from './pages/QueuesPage'
 import { QueueDetailPage } from './pages/QueueDetailPage'
 import { QueueQrPage } from './pages/QueueQrPage'
+import { QueueDisplayPage } from './pages/QueueDisplayPage'
 import { CohortsPage } from './pages/CohortsPage'
 import { QueueHistoryPage } from './pages/QueueHistoryPage'
 import { AdminPage } from './pages/AdminPage'
@@ -61,6 +62,15 @@ export default function App() {
           element={
             <ProtectedRoute>
               <JoinPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/display/:queueId"
+          element={
+            <ProtectedRoute roles={['ADMIN', 'SUPER_ADMIN']}>
+              <QueueDisplayPage />
             </ProtectedRoute>
           }
         />

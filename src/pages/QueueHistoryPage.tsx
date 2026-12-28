@@ -6,6 +6,7 @@ import {
   EXPORT_COLUMNS,
   exportRow,
   fetchAllVisits,
+  periodLabel,
   statusLabel,
   useQueueHistory,
   type HistoryFilter,
@@ -25,10 +26,13 @@ const FORMATS: Array<{ id: ExportFormat; label: string }> = [
   { id: 'png', label: 'Image' },
 ]
 
+/** Today in Lagos, which is how the backend counts days. */
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date())
+
 export function QueueHistoryPage() {
   const notify = useUiStore((state) => state.notify)
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<HistoryFilter>({ q: '', outcome: '' })
+  const [filter, setFilter] = useState<HistoryFilter>({ q: '', outcome: '', from: '', to: '' })
   const [page, setPage] = useState(0)
   const [viewing, setViewing] = useState<Visit | null>(null)
   const [exporting, setExporting] = useState<ExportFormat | null>(null)
@@ -41,6 +45,11 @@ export function QueueHistoryPage() {
     }, 300)
     return () => clearTimeout(timer)
   }, [search])
+
+  const setDays = (days: Partial<Pick<HistoryFilter, 'from' | 'to'>>) => {
+    setFilter((current) => ({ ...current, ...days }))
+    setPage(0)
+  }
 
   const visits = data ? [...data.inQueue, ...data.finished] : []
 
@@ -57,6 +66,7 @@ export function QueueHistoryPage() {
       const about = [
         `${all.length} ${all.length === 1 ? 'visit' : 'visits'}`,
         applied.outcome ? OUTCOMES[applied.outcome].label : null,
+        periodLabel(applied),
         applied.q ? `matching “${applied.q}”` : null,
         `exported ${cellText(now)}`,
       ]
@@ -125,6 +135,29 @@ export function QueueHistoryPage() {
               </option>
             ))}
           </Select>
+          <div className="flex flex-wrap items-end gap-3 sm:col-span-2">
+            {(['from', 'to'] as const).map((edge) => (
+              <div key={edge} className="min-w-36 flex-1 sm:max-w-48">
+                <Input
+                  type="date"
+                  name={`history-${edge}`}
+                  label={edge === 'from' ? 'From' : 'To'}
+                  min={edge === 'to' ? filter.from : undefined}
+                  max={edge === 'from' ? filter.to : undefined}
+                  value={filter[edge]}
+                  onChange={(event) => setDays({ [edge]: event.target.value })}
+                />
+              </div>
+            ))}
+            <Button variant="outline" className="h-11" onClick={() => setDays({ from: today(), to: today() })}>
+              Today
+            </Button>
+            {filter.from || filter.to ? (
+              <Button variant="ghost" className="h-11" onClick={() => setDays({ from: '', to: '' })}>
+                Clear dates
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -147,7 +180,7 @@ export function QueueHistoryPage() {
                       ? error.message
                       : !data
                         ? 'Loading…'
-                        : filter.q || filter.outcome
+                        : filter.q || filter.outcome || filter.from || filter.to
                           ? 'Nobody matches this search.'
                           : 'Nobody has used a queue yet.'}
                   </td>

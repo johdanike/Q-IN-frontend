@@ -315,6 +315,12 @@ export const IconDownload = (p: IconProps) => (
   </Svg>
 )
 
+export const IconExpand = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" />
+  </Svg>
+)
+
 export const IconPin = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 17v5M5 17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V6a2 2 0 0 0 0-4H9a2 2 0 0 0 0 4v4.8a2 2 0 0 1-1.1 1.7l-1.8.9A2 2 0 0 0 5 15.2Z" />

@@ -62,7 +62,7 @@ export function NotificationBell() {
       </button>
 
       {open ? (
-        <div className="absolute right-0 z-50 mt-2 w-[340px] max-w-[calc(100vw-2rem)] animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="fixed inset-x-4 top-[4.25rem] z-50 animate-scale-in overflow-hidden sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[340px] rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -102,7 +102,7 @@ export function NotificationBell() {
                         }}
                         className={cn(
                           'flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60',
-                          !item.read && 'bg-brand-50/40 dark:bg-brand-500/5',
+                          !item.read && 'bg-brand-50/60 dark:bg-brand-500/10',
                         )}
                       >
                         <span
@@ -123,7 +123,7 @@ export function NotificationBell() {
                           <span className="mt-0.5 block text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
                             {item.message}
                           </span>
-                          <span className="mt-1 block text-[11px] text-slate-400 dark:text-slate-500">
+                          <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
                             {timeAgo(item.createdAt)}
                           </span>
                         </span>

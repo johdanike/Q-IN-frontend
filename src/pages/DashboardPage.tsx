@@ -198,7 +198,7 @@ export function DashboardPage() {
                     <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
                       {item.message}
                     </p>
-                    <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                       {timeAgo(item.createdAt)}
                     </p>
                   </div>
@@ -248,7 +248,7 @@ function MiniStat({
           <p className="mt-1 font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
             {value}
           </p>
-          <p className="mt-1 text-[11.5px] text-slate-400 dark:text-slate-500">{hint}</p>
+          <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">{hint}</p>
         </div>
         <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>{icon}</span>
       </div>

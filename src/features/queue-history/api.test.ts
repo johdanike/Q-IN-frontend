@@ -4,7 +4,7 @@ vi.mock('../../lib/api-client', () => ({ apiClient: { get: vi.fn() } }))
 
 import { apiClient } from '../../lib/api-client'
 import { cellText } from '../../lib/exportTable'
-import { EXPORT_COLUMNS, exportRow, fetchAllVisits, type Visit } from './api'
+import { EXPORT_COLUMNS, exportRow, fetchAllVisits, periodLabel, type Visit } from './api'
 
 const get = vi.mocked(apiClient.get)
 
@@ -38,7 +38,7 @@ describe('queue history export', () => {
         totalPages: 3,
       } as never
     })
-    const all = await fetchAllVisits({ q: 'a & b', outcome: 'SERVED' })
+    const all = await fetchAllVisits({ q: 'a & b', outcome: 'SERVED', from: '2026-12-01', to: '' })
     expect(all.map((v) => v.userName)).toEqual(['Waiting', 'Page 0', 'Page 1', 'Page 2'])
     for (const [url] of get.mock.calls) {
       const params = new URLSearchParams(url.split('?')[1])
@@ -55,5 +55,18 @@ describe('queue history export', () => {
     const waiting = exportRow(visit({ outcome: null, position: 3, endedAt: null }))
     expect(waiting[4]).toBe('In queue, #3')
     expect(waiting.slice(6).map(cellText)).toEqual(['—', '—'])
+  })
+})
+
+describe('periodLabel', () => {
+  it.each([
+    ['', '', null],
+    ['2026-12-24', '2026-12-24', /^\D*24\D*2026$/],
+    ['2026-12-01', '2026-12-24', /1.* to .*24/],
+    ['2026-12-01', '', /^from .*1/],
+    ['', '2026-12-24', /^up to .*24/],
+  ])('describes %j to %j', (from, to, expected) => {
+    if (expected) expect(periodLabel({ from, to })).toMatch(expected)
+    else expect(periodLabel({ from, to })).toBeNull()
   })
 })

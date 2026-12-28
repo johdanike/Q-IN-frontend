@@ -105,7 +105,7 @@ function Metric({
 }) {
   return (
     <div>
-      <p className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+      <p className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
         {icon}
         {label}
       </p>
