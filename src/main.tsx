@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import './lib/install' // Listens from the start: the browser offers installing only once.
 
 // After an update, a tab that was already open asks for files that are gone. Reload once to get the new version.
 window.addEventListener('vite:preloadError', (event) => {

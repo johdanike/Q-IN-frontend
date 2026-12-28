@@ -12,6 +12,8 @@ export interface Announcement {
   authorName: string
   createdAt: string
   updatedAt: string | null
+  /** Pinned announcements come first. */
+  pinned: boolean
 }
 
 export type AnnouncementInput = Pick<Announcement, 'title' | 'message' | 'category'>
@@ -39,6 +41,19 @@ export function useSaveAnnouncement() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: saveAnnouncement,
+    onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
+  })
+}
+
+export function pinAnnouncement({ id, pinned }: Pick<Announcement, 'id' | 'pinned'>): Promise<Announcement> {
+  const path = `${BASE}/${id}/pin`
+  return pinned ? apiClient.put<Announcement>(path) : apiClient.delete<Announcement>(path)
+}
+
+export function usePinAnnouncement() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: pinAnnouncement,
     onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
   })
 }

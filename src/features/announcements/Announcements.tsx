@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   IconArrowLeft,
   IconArrowRight,
   IconAlert,
   IconCalendar,
   IconEdit,
+  IconList,
   IconMegaphone,
+  IconPin,
   IconPlus,
   IconTrash,
   type IconProps,
@@ -17,16 +19,20 @@ import { useUiStore } from '../../stores/ui'
 import {
   useAnnouncements,
   useDeleteAnnouncement,
+  usePinAnnouncement,
   useSaveAnnouncement,
   type Announcement,
   type AnnouncementCategory,
 } from './api'
+import { continueBullets, messageBlocks, tidyMessage, toggleBullets, type Edit } from './bullets'
 
 const CATEGORIES: Record<AnnouncementCategory, { label: string; icon: (props: IconProps) => ReactNode; card: string }> = {
-  GENERAL: { label: 'Announcement', icon: IconMegaphone, card: 'from-brand-700 via-brand-600 to-violet-700' },
-  IMPORTANT: { label: 'Important', icon: IconAlert, card: 'from-rose-700 via-rose-600 to-orange-700' },
-  EVENT: { label: 'Event', icon: IconCalendar, card: 'from-teal-800 via-teal-700 to-cyan-800' },
+  GENERAL: { label: 'Announcement', icon: IconMegaphone, card: 'announcement-general' },
+  IMPORTANT: { label: 'Important', icon: IconAlert, card: 'announcement-important' },
+  EVENT: { label: 'Event', icon: IconCalendar, card: 'announcement-event' },
 }
+
+const MAX_MESSAGE = 2000
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Try again.')
 
@@ -35,9 +41,21 @@ export function Announcements() {
   const role = useAuthStore((state) => state.user?.role)
   const canManage = role === 'ADMIN' || role === 'SUPER_ADMIN'
   const { data: items = [], isSuccess } = useAnnouncements()
+  const pin = usePinAnnouncement()
+  const notify = useUiStore((state) => state.notify)
   const [form, setForm] = useState<{ item: Announcement | null } | null>(null)
   const [reading, setReading] = useState<Announcement | null>(null)
   const [deleting, setDeleting] = useState<Announcement | null>(null)
+
+  const togglePin = async ({ id, pinned }: Announcement) => {
+    if (pin.isPending) return
+    try {
+      await pin.mutateAsync({ id, pinned: !pinned })
+      notify(pinned ? 'Announcement unpinned' : 'Announcement pinned to the front')
+    } catch (error) {
+      notify(messageOf(error), 'error')
+    }
+  }
 
   if (!isSuccess || (!items.length && !canManage)) return null
 
@@ -54,6 +72,7 @@ export function Announcements() {
               </Button>
             ) : null
           }
+          onPin={canManage ? (item) => void togglePin(item) : undefined}
           onEdit={canManage ? (item) => setForm({ item }) : undefined}
           onDelete={canManage ? setDeleting : undefined}
         />
@@ -83,11 +102,28 @@ export function Announcements() {
         title={reading?.title ?? ''}
         description={reading ? `${reading.authorName} · ${formatDate(reading.createdAt)}` : undefined}
       >
-        <p className="whitespace-pre-line break-words text-[14px] leading-relaxed text-slate-700 dark:text-slate-300">
-          {reading?.message}
-        </p>
+        <div className="break-words text-[14px] leading-relaxed text-slate-700 dark:text-slate-300">
+          <MessageText text={reading?.message ?? ''} />
+        </div>
       </Modal>
     </section>
+  )
+}
+
+/** An announcement's text, with its bullet points shown as lists. */
+function MessageText({ text }: { text: string }) {
+  return messageBlocks(text).map((block, index) =>
+    block.type === 'list' ? (
+      <ul key={index} className="my-1 list-disc pl-5 first:mt-0 last:mb-0">
+        {block.items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
+    ) : (
+      <p key={index} className="whitespace-pre-line">
+        {block.text}
+      </p>
+    ),
   )
 }
 
@@ -95,12 +131,14 @@ function Carousel({
   items,
   actions,
   onRead,
+  onPin,
   onEdit,
   onDelete,
 }: {
   items: Announcement[]
   actions: ReactNode
   onRead: (item: Announcement) => void
+  onPin?: (item: Announcement) => void
   onEdit?: (item: Announcement) => void
   onDelete?: (item: Announcement) => void
 }) {
@@ -129,7 +167,7 @@ function Carousel({
     return () => observer.disconnect()
   }, [measure, items])
 
-  // A new announcement goes first, so bring it into view.
+  // When another announcement moves to the front, bring it into view.
   const newest = items[0].id
   useEffect(() => {
     track.current?.scrollTo({ left: 0 })
@@ -173,7 +211,7 @@ function Carousel({
         ref={track}
         onScroll={measure}
         tabIndex={scrollable ? 0 : undefined}
-        aria-label="Announcements, newest first"
+        aria-label="Announcements, pinned first, then newest"
         className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain rounded-2xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {items.map((item) => (
@@ -181,7 +219,7 @@ function Carousel({
             key={item.id}
             className={cn('flex shrink-0 snap-start', items.length === 1 ? 'w-full' : 'w-[88%] sm:w-[70%] lg:w-[calc(50%-0.5rem)]')}
           >
-            <AnnouncementCard item={item} onRead={onRead} onEdit={onEdit} onDelete={onDelete} />
+            <AnnouncementCard item={item} onRead={onRead} onPin={onPin} onEdit={onEdit} onDelete={onDelete} />
           </li>
         ))}
       </ul>
@@ -218,7 +256,7 @@ function ArrowButton({ label, children, ...props }: { label: string; disabled: b
     <button
       type="button"
       aria-label={label}
-      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors enabled:hover:border-slate-300 enabled:hover:text-slate-900 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:enabled:hover:text-white"
+      className="flex h-8 w-8 items-center justify-center rounded-full border max-[359px]:hidden border-slate-200 bg-white text-slate-600 transition-colors enabled:hover:border-slate-300 enabled:hover:text-slate-900 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:enabled:hover:text-white"
       {...props}
     >
       {children}
@@ -229,16 +267,18 @@ function ArrowButton({ label, children, ...props }: { label: string; disabled: b
 function AnnouncementCard({
   item,
   onRead,
+  onPin,
   onEdit,
   onDelete,
 }: {
   item: Announcement
   onRead: (item: Announcement) => void
+  onPin?: (item: Announcement) => void
   onEdit?: (item: Announcement) => void
   onDelete?: (item: Announcement) => void
 }) {
   const { label, icon: Icon, card } = CATEGORIES[item.category] ?? CATEGORIES.GENERAL
-  const message = useRef<HTMLParagraphElement>(null)
+  const message = useRef<HTMLDivElement>(null)
   const [cut, setCut] = useState(false)
 
   // Only offer the full text when some of it is hidden.
@@ -253,19 +293,30 @@ function AnnouncementCard({
   }, [item.message])
 
   return (
-    <article className={cn('relative flex w-full flex-col overflow-hidden rounded-2xl bg-linear-to-br p-5 text-white', card)}>
+    <article className={cn('announcement-card relative flex w-full flex-col rounded-2xl p-5', card)}>
       <div className="absolute -right-12 -top-16 h-44 w-44 rounded-full bg-white/10 blur-2xl" aria-hidden="true" />
       <Icon className="absolute -bottom-6 -right-4 h-32 w-32 text-white/[0.07]" aria-hidden="true" />
 
-      <div className="relative flex items-center justify-between gap-3">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ring-white/20">
+      <div className="relative flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ring-white/20">
           <Icon className="h-3.5 w-3.5" />
           {label}
+          {item.pinned ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <IconPin className="h-3.5 w-3.5 fill-current" />
+              <span className="sr-only sm:not-sr-only">Pinned</span>
+            </>
+          ) : null}
         </span>
-        {onEdit && onDelete ? (
-          <div className="flex gap-1">
+        {onPin && onEdit && onDelete ? (
+          <div className="-mx-1.5 flex">
+            <CardAction label={`${item.pinned ? 'Unpin' : 'Pin'} ${item.title}`} onClick={() => onPin(item)}>
+              <IconPin className={cn('h-4 w-4', item.pinned && 'fill-current')} />
+            </CardAction>
             <CardAction label={`Edit ${item.title}`} onClick={() => onEdit(item)}>
               <IconEdit className="h-4 w-4" />
+              <span className="ml-1.5 text-[12px] font-semibold">Edit</span>
             </CardAction>
             <CardAction label={`Delete ${item.title}`} onClick={() => onDelete(item)}>
               <IconTrash className="h-4 w-4" />
@@ -275,11 +326,11 @@ function AnnouncementCard({
       </div>
 
       <h3 className="relative mt-3.5 break-words font-display text-lg font-semibold leading-snug">{item.title}</h3>
-      <p ref={message} className="relative mt-1.5 line-clamp-3 whitespace-pre-line break-words text-[13.5px] leading-relaxed text-white/90">
-        {item.message}
-      </p>
+      <div ref={message} className="relative mt-1.5 line-clamp-3 break-words text-[13.5px] leading-relaxed text-white/90">
+        <MessageText text={item.message} />
+      </div>
 
-      <div className="relative mt-auto flex items-center justify-between gap-3 pt-4 text-[12px] text-white/80">
+      <div className="relative mt-auto flex items-center justify-between gap-3 pt-4 text-[12px] text-white/90">
         <span className="min-w-0 truncate">
           {item.authorName} · {timeAgo(item.createdAt)}
           {item.updatedAt ? ' · edited' : ''}
@@ -305,7 +356,7 @@ function CardAction({ label, onClick, children }: { label: string; onClick: () =
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded-lg text-white/80 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-white"
+      className="flex h-8 min-w-8 items-center justify-center rounded-lg px-1.5 text-white/90 sm:px-2 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-white"
     >
       {children}
     </button>
@@ -319,14 +370,47 @@ function AnnouncementForm({ item, onClose }: { item: Announcement | null; onClos
   const [message, setMessage] = useState(item?.message ?? '')
   const [category, setCategory] = useState<AnnouncementCategory>(item?.category ?? 'GENERAL')
   const [error, setError] = useState<string | null>(null)
+  const messageBox = useRef<HTMLTextAreaElement>(null)
+  const selection = useRef<Pick<Edit, 'start' | 'end'> | null>(null)
+
+  // Changing the text moves the cursor to the end, so put it back where it belongs.
+  useLayoutEffect(() => {
+    if (!selection.current) return
+    messageBox.current?.setSelectionRange(selection.current.start, selection.current.end)
+    selection.current = null
+  }, [message])
+
+  const currentEdit = (box: HTMLTextAreaElement): Edit => ({ text: box.value, start: box.selectionStart, end: box.selectionEnd })
+
+  const apply = (edit: Edit) => {
+    if (edit.text === message || edit.text.length > MAX_MESSAGE) return
+    selection.current = { start: edit.start, end: edit.end }
+    setMessage(edit.text)
+  }
+
+  const addBullets = () => {
+    const box = messageBox.current
+    if (!box) return
+    box.focus()
+    apply(toggleBullets(currentEdit(box)))
+  }
+
+  const onMessageKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+    const edit = continueBullets(currentEdit(event.currentTarget))
+    if (!edit) return
+    event.preventDefault()
+    apply(edit)
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (save.isPending) return
-    if (!title.trim() || !message.trim()) return setError('Add a title and a message.')
+    const text = tidyMessage(message)
+    if (!title.trim() || !text) return setError('Add a title and a message.')
     setError(null)
     try {
-      await save.mutateAsync({ id: item?.id, title: title.trim(), message: message.trim(), category })
+      await save.mutateAsync({ id: item?.id, title: title.trim(), message: text, category })
       notify(item ? 'Announcement updated' : 'Announcement posted')
       onClose()
     } catch (err) {
@@ -369,14 +453,26 @@ function AnnouncementForm({ item, onClose }: { item: Announcement | null; onClos
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
-        <Textarea
-          label="Message"
-          name="announcement-message"
-          maxLength={2000}
-          rows={5}
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-        />
+        <div className="relative">
+          <Textarea
+            ref={messageBox}
+            label="Message"
+            name="announcement-message"
+            maxLength={MAX_MESSAGE}
+            rows={7}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={onMessageKey}
+          />
+          <button
+            type="button"
+            onClick={addBullets}
+            className="absolute -top-1.5 right-0 inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-semibold text-brand-600 transition-colors hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/15"
+          >
+            <IconList className="h-4 w-4" />
+            Bullet points
+          </button>
+        </div>
         {error ? <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{error}</p> : null}
       </form>
     </Modal>

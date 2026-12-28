@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { InstallCard } from '../components/InstallApp'
 import { PageHeader } from '../components/PageHeader'
 import {
   Avatar,
@@ -225,6 +226,8 @@ export function SettingsPage() {
               })}
             </CardBody>
           </Card>
+
+          <InstallCard />
 
           <Card>
             <CardHeader title="Account" />
