@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stops a push that would publish a secret. Turn on once per clone:  git config core.hooksPath .githooks
+remote=$1
+script=$(git rev-parse --show-toplevel)/scripts/check-secrets.pl
+failed=0
+while read -r _ local_sha _ _; do
+    case $local_sha in *[!0]*) ;; *) continue ;; esac # deleting a branch publishes nothing
+    # Only what the remote does not have yet.
+    perl "$script" "$local_sha" --not "--remotes=$remote" || failed=1
+done
+[ "$failed" = 0 ] || echo "Push stopped." >&2
+exit $failed
