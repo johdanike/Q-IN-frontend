@@ -6,7 +6,8 @@ import type {
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { API_BASE_URL } from '../api/config'
 import { avatarColor, cn, initials } from '../lib/utils'
 import { useUiStore, type ToastTone } from '../stores/ui'
 import {
@@ -332,10 +333,14 @@ export function Avatar({
     md: 'h-10 w-10 text-xs',
     lg: 'h-14 w-14 text-base',
   }
-  if (src) {
+  // A picture that no longer loads gives way to the initials.
+  const [broken, setBroken] = useState<string | null>(null)
+  if (src && src !== broken) {
     return (
       <img
-        src={src}
+        // Pictures kept by the backend come without its address.
+        src={src.startsWith('/api/') ? `${API_BASE_URL}${src}` : src}
+        onError={() => setBroken(src)}
         alt={name ? `Avatar of ${name}` : 'Avatar'}
         className={cn('inline-flex shrink-0 rounded-full object-cover', sizes[size], className)}
         aria-hidden="true"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -24,7 +24,7 @@ import {
   type Announcement,
   type AnnouncementCategory,
 } from './api'
-import { continueBullets, messageBlocks, tidyMessage, toggleBullets, type Edit } from './bullets'
+import { continueAfterNewLine, messageBlocks, tidyMessage, toggleBullets, type Edit } from './bullets'
 
 const CATEGORIES: Record<AnnouncementCategory, { label: string; icon: (props: IconProps) => ReactNode; card: string }> = {
   GENERAL: { label: 'Announcement', icon: IconMegaphone, card: 'announcement-general' },
@@ -316,7 +316,6 @@ function AnnouncementCard({
             </CardAction>
             <CardAction label={`Edit ${item.title}`} onClick={() => onEdit(item)}>
               <IconEdit className="h-4 w-4" />
-              <span className="ml-1.5 text-[12px] font-semibold">Edit</span>
             </CardAction>
             <CardAction label={`Delete ${item.title}`} onClick={() => onDelete(item)}>
               <IconTrash className="h-4 w-4" />
@@ -333,7 +332,6 @@ function AnnouncementCard({
       <div className="relative mt-auto flex items-center justify-between gap-3 pt-4 text-[12px] text-white/90">
         <span className="min-w-0 truncate">
           {item.authorName} · {timeAgo(item.createdAt)}
-          {item.updatedAt ? ' · edited' : ''}
         </span>
         {cut ? (
           <button
@@ -372,6 +370,9 @@ function AnnouncementForm({ item, onClose }: { item: Announcement | null; onClos
   const [error, setError] = useState<string | null>(null)
   const messageBox = useRef<HTMLTextAreaElement>(null)
   const selection = useRef<Pick<Edit, 'start' | 'end'> | null>(null)
+  // Until someone clicks into the message, the cursor says nothing about where they want bullet points.
+  const visited = useRef(false)
+  const lastToggle = useRef<{ before: Edit; after: Edit } | null>(null)
 
   // Changing the text moves the cursor to the end, so put it back where it belongs.
   useLayoutEffect(() => {
@@ -383,24 +384,31 @@ function AnnouncementForm({ item, onClose }: { item: Announcement | null; onClos
   const currentEdit = (box: HTMLTextAreaElement): Edit => ({ text: box.value, start: box.selectionStart, end: box.selectionEnd })
 
   const apply = (edit: Edit) => {
-    if (edit.text === message || edit.text.length > MAX_MESSAGE) return
-    selection.current = { start: edit.start, end: edit.end }
+    if (edit.text !== message) selection.current = { start: edit.start, end: edit.end }
     setMessage(edit.text)
   }
 
   const addBullets = () => {
     const box = messageBox.current
     if (!box) return
+    const before = currentEdit(box)
+    const last = lastToggle.current
+    // Pressing the button again straight away takes back what it did.
+    const undo = last && last.after.text === before.text && last.after.start === before.start && last.after.end === before.end
+    const after = undo ? last.before : toggleBullets(before, !visited.current)
     box.focus()
-    apply(toggleBullets(currentEdit(box)))
+    if (after.text.length > MAX_MESSAGE) return setError('The message is too long to add bullet points.')
+    setError(null)
+    lastToggle.current = undo ? null : { before, after }
+    apply(after)
   }
 
-  const onMessageKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-    const edit = continueBullets(currentEdit(event.currentTarget))
-    if (!edit) return
-    event.preventDefault()
-    apply(edit)
+  const onMessageChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
+    const edit = currentEdit(event.target)
+    const typed = /^insert(?!From)/.test((event.nativeEvent as InputEvent).inputType ?? '')
+    const next = typed ? continueAfterNewLine(message, edit) : null
+    if (next && next.text.length <= MAX_MESSAGE) apply(next)
+    else setMessage(edit.text)
   }
 
   const submit = async (event: FormEvent) => {
@@ -461,8 +469,8 @@ function AnnouncementForm({ item, onClose }: { item: Announcement | null; onClos
             maxLength={MAX_MESSAGE}
             rows={7}
             value={message}
-            onChange={(event) => setMessage(event.target.value)}
-            onKeyDown={onMessageKey}
+            onChange={onMessageChange}
+            onFocus={() => (visited.current = true)}
           />
           <button
             type="button"

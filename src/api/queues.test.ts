@@ -23,24 +23,34 @@ import { API_ENDPOINTS } from './config'
 
 const put = vi.mocked(api.put)
 
-describe('queuesApi.updateCapacity', () => {
+describe('queuesApi.update', () => {
+  const settings = {
+    name: 'Front desk',
+    maxCapacity: 25,
+    recurring: true,
+    serviceTimeMinutes: 5,
+    gracePeriodMinutes: null,
+    opensAt: '08:00',
+    closesAt: null,
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('uses the backend /{queueId}/capacity/{capacity} route', async () => {
-    put.mockResolvedValueOnce(undefined)
+  it('sends every setting to the queue', async () => {
+    put.mockResolvedValueOnce({ queueId: 'q-42' })
 
-    await expect(queuesApi.updateCapacity('q-42', 25)).resolves.toBeUndefined()
+    await expect(queuesApi.update('q-42', settings)).resolves.toEqual({ queueId: 'q-42' })
 
-    expect(API_ENDPOINTS.queues.updateCapacity('q-42', 25)).toBe('/api/queue/q-42/capacity/25')
-    expect(put).toHaveBeenCalledWith('/api/queue/q-42/capacity/25')
+    expect(API_ENDPOINTS.queues.update('q-42')).toBe('/api/queue/q-42')
+    expect(put).toHaveBeenCalledWith('/api/queue/q-42', settings)
   })
 
   it('propagates backend failures so callers cannot report success', async () => {
     const failure = new Error('Backend unreachable')
     put.mockRejectedValueOnce(failure)
 
-    await expect(queuesApi.updateCapacity('q-42', 25)).rejects.toBe(failure)
+    await expect(queuesApi.update('q-42', settings)).rejects.toBe(failure)
   })
 })
