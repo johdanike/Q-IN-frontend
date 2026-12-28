@@ -1,94 +1,70 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useUserSearch } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { searchChatUsers } from '../api'
 
-const MENTION_REGEX = /(?:^|\s)@([a-zA-Z0-9_.-]{1,32})$/;
+const MENTION_REGEX = /(?:^|\s)@([a-zA-Z0-9_.-]{1,32})$/
 
-interface UseMentionAutocompleteProps {
-  onSelect: (username: string) => void;
-  debounceMs?: number;
-}
+/** Suggests usernames while an "@name" is being typed. */
+export function useMentionAutocomplete({
+  onSelect,
+  debounceMs = 200,
+}: {
+  onSelect: (username: string) => void
+  debounceMs?: number
+}) {
+  const [results, setResults] = useState<string[]>([])
+  const [highlightedIndex, setHighlightedIndex] = useState(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const latest = useRef(0)
 
-export function useMentionAutocomplete({ onSelect, debounceMs = 200 }: UseMentionAutocompleteProps) {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<string[]>([]);
-  const [highlightedIndex, setHighlightedIndex] = useState(-1);
-  const searchMutation = useUserSearch();
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const close = () => {
+    if (timer.current) clearTimeout(timer.current)
+    // Anything still on its way belongs to an older search.
+    latest.current += 1
+    setResults([])
+  }
 
-  const handleTextChange = useCallback(
-    (text: string, selectionStart: number) => {
-      const beforeCursor = text.slice(0, selectionStart);
-      const match = beforeCursor.match(MENTION_REGEX);
-      if (!match) {
-        setQuery('');
-        setResults([]);
-        setHighlightedIndex(-1);
-        return;
-      }
-
-      const mentionQuery = match[1];
-      setQuery(mentionQuery);
-
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => {
-        searchMutation.mutate(mentionQuery, {
-          onSuccess: (users) => {
-            setResults(users.map((u) => u.username));
-            setHighlightedIndex(0);
-          },
-        });
-      }, debounceMs);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
     },
-    [debounceMs, searchMutation],
-  );
+    [],
+  )
 
-  const handleSelect = useCallback(
-    (username: string) => {
-      onSelect(username);
-      setQuery('');
-      setResults([]);
-      setHighlightedIndex(-1);
-    },
-    [onSelect],
-  );
+  const handleTextChange = (text: string, cursor: number) => {
+    const query = text.slice(0, cursor).match(MENTION_REGEX)?.[1]
+    if (!query) {
+      close()
+      return
+    }
+    if (timer.current) clearTimeout(timer.current)
+    const search = ++latest.current
+    timer.current = setTimeout(() => {
+      searchChatUsers(query)
+        .then((users) => {
+          if (search !== latest.current) return
+          setResults(users.map((user) => user.username))
+          setHighlightedIndex(0)
+        })
+        .catch(() => {})
+    }, debounceMs)
+  }
 
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (results.length === 0) return;
+  const handleSelect = (username: string) => {
+    onSelect(username)
+    close()
+  }
 
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setHighlightedIndex((i) => (i + 1) % results.length);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setHighlightedIndex((i) => (i - 1 + results.length) % results.length);
-      } else if (e.key === 'Enter' || e.key === 'Tab') {
-        e.preventDefault();
-        if (highlightedIndex >= 0) {
-          handleSelect(results[highlightedIndex]);
-        }
-      } else if (e.key === 'Escape') {
-        setQuery('');
-        setResults([]);
-        setHighlightedIndex(-1);
-      }
-    },
-    [results, highlightedIndex, handleSelect],
-  );
+  /** Returns true when the key was used by the suggestion list. */
+  const handleKeyDown = (event: React.KeyboardEvent): boolean => {
+    if (results.length === 0) return false
+    if (event.key === 'ArrowDown') setHighlightedIndex((index) => (index + 1) % results.length)
+    else if (event.key === 'ArrowUp') setHighlightedIndex((index) => (index - 1 + results.length) % results.length)
+    else if (event.key === 'Enter' || event.key === 'Tab') handleSelect(results[highlightedIndex] ?? results[0])
+    else if (event.key === 'Escape') close()
+    else return false
+    event.preventDefault()
+    return true
+  }
 
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, []);
-
-  return {
-    query,
-    results,
-    highlightedIndex,
-    handleTextChange,
-    handleSelect,
-    handleKeyDown,
-    isSearching: searchMutation.isPending,
-  };
+  return { results, highlightedIndex, handleTextChange, handleSelect, handleKeyDown }
 }

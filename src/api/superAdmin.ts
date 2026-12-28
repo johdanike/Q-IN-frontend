@@ -18,12 +18,13 @@ export interface SuperAdminLoginResponse {
 export interface CreateAdminRequest {
   firstName: string
   lastName: string
+  /** 3 to 30 characters. */
   userName: string
   email: string
   tempPin: string
   gender: 'MALE' | 'FEMALE'
-  phoneNumber: string
-  whatsAppNumber: string
+  phoneNumber?: string
+  whatsappNumber?: string
 }
 
 export interface PromoteUserRequest {
@@ -62,7 +63,8 @@ export const superAdminApi = {
     await api.post(API_ENDPOINTS.superAdmin.createAdmin, data)
   },
 
-  async promoteAdmin(email: string): Promise<void> {
+  /** Turn an existing member into an admin. */
+  async promoteToAdmin(email: string): Promise<void> {
     const query = new URLSearchParams({ email }).toString()
     await api.post(`${API_ENDPOINTS.superAdmin.promoteAdmin}?${query}`)
   },

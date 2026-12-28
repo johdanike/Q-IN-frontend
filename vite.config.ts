@@ -5,8 +5,12 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
+const backend = process.env.VITE_API_URL || 'http://localhost:1989'
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // sockjs-client expects Node's `global`.
+  define: { global: 'globalThis' },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -17,9 +21,13 @@ export default defineConfig({
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: process.env.VITE_API_URL ?? 'https://queueni.onrender.com',
+        target: backend,
         changeOrigin: true,
-        secure: true,
+      },
+      '/ws': {
+        target: backend,
+        changeOrigin: true,
+        ws: true,
       },
     },
   },

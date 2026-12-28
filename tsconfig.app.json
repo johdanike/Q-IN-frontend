@@ -27,6 +27,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"],
-  "exclude": ["src/app/**/*", "src/features/chat/**/*", "src/features/queue-swap/**/*"]
+  "include": ["src"]
 }

@@ -1,5 +1,6 @@
 import { API_BASE_URL, API_ENDPOINTS } from './config'
 import { tokenStorage } from '../auth/tokenStorage'
+import { getOrCreateDeviceId } from '../lib/device'
 
 export interface ApiResponse<T = unknown> {
   success: boolean
@@ -68,7 +69,36 @@ function clearTokens(): void {
   tokenStorage.clear()
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+let refreshing: Promise<string | null> | null = null
+
+/** Ends the session. Imported lazily because the stores import this module. */
+async function endSession(reason: 'EXPIRED' | 'SESSION_INVALIDATED' | 'DEVICE_MISMATCH'): Promise<void> {
+  const { terminateSession } = await import('../session/sessionTermination')
+  await terminateSession(reason)
+}
+
+/**
+ * Exchange the refresh token for a new access token. Concurrent callers share
+ * one exchange. Resolves to null, leaving the tokens alone, when it fails.
+ */
+function refreshAccessToken(): Promise<string | null> {
+  refreshing ??= exchangeRefreshToken().finally(() => {
+    refreshing = null
+  })
+  return refreshing
+}
+
+let refreshRejected = false
+
+/** Refresh the access token; sign out if the server says the refresh token is no longer valid. */
+async function refreshOrSignOut(): Promise<string | null> {
+  const token = await refreshAccessToken()
+  if (!token && refreshRejected) await endSession('EXPIRED')
+  return token
+}
+
+async function exchangeRefreshToken(): Promise<string | null> {
+  refreshRejected = false
   const refreshToken = await getRefreshToken()
   if (!refreshToken) return null
 
@@ -79,21 +109,17 @@ async function refreshAccessToken(): Promise<string | null> {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'X-Device-Id': getOrCreateDeviceId(),
       },
     })
 
-    const data: ApiResponse<{
-      accessToken: string
-      refreshToken: string
-      userId: string
-      role: string
-      message: string
-    }> = await response.json()
+    const data: ApiResponse<{ accessToken: string; refreshToken: string; userId: string }> = await response.json()
 
     if (data.success && data.data.accessToken) {
       setTokens(data.data.accessToken, data.data.refreshToken, data.data.userId)
       return data.data.accessToken
     }
+    refreshRejected = response.status >= 400 && response.status < 500 && response.status !== 429
   } catch {
     // Ignore refresh errors — tokens are preserved; callers handle the failure.
   }
@@ -107,45 +133,40 @@ async function request<T>(
   requiresAuth = true,
   isRetry = false
 ): Promise<T> {
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...options.headers,
-  }
+  const headers: Record<string, string> = { 'X-Device-Id': getOrCreateDeviceId() }
+  // The browser sets the multipart boundary itself for uploads.
+  if (!(options.body instanceof FormData)) headers['Content-Type'] = 'application/json'
 
   if (requiresAuth) {
     const token = await getAuthToken()
-    if (token) {
-      (headers as Record<string, string>)['Authorization'] = `Bearer ${token}`
-    }
+    if (token) headers['Authorization'] = `Bearer ${token}`
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  })
-
-  if (response.status === 401 && requiresAuth && !isRetry) {
-    const newToken = await refreshAccessToken()
-    if (newToken) {
-      return request<T>(endpoint, options, requiresAuth, true)
-    }
-    // Do not clear tokens here — only explicit logout terminates the session.
-    // A 401 throws; callers decide whether to surface an error or terminate.
-    throw new ApiError('Session expired. Please log in again.', 401)
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, headers })
+  } catch {
+    throw new ApiError('Could not reach the server. Check your connection and try again.', 0, undefined, 'NETWORK')
   }
 
-  let data: ApiResponse<T>
+  let data: ApiResponse<T> & { code?: string }
   try {
     data = await response.json()
   } catch {
     throw new ApiError('Invalid response from server', response.status, undefined, 'INVALID_RESPONSE')
   }
 
-  if (!response.ok || !data.success) {
-    throw new ApiError(data.message ?? 'Request failed', response.status, data.data)
+  if (response.ok && data.success) return data.data as T
+
+  if (response.status === 401 && requiresAuth) {
+    if (data.code === 'SESSION_INVALIDATED' || data.code === 'DEVICE_MISMATCH') {
+      await endSession(data.code)
+    } else if (!isRetry && (await refreshOrSignOut())) {
+      return request<T>(endpoint, options, requiresAuth, true)
+    }
   }
 
-  return data.data as T
+  throw new ApiError(data.message ?? 'Request failed', response.status, data.data, data.code)
 }
 
 export const api = {
@@ -173,40 +194,8 @@ export const api = {
   delete: <T>(endpoint: string, requiresAuth = true) =>
     request<T>(endpoint, { method: 'DELETE' }, requiresAuth),
 
-  upload: <T>(endpoint: string, formData: FormData, requiresAuth = true, isRetryUpload = false) => {
-    const headers: HeadersInit = {}
-    const doUpload = async (retry = false): Promise<T> => {
-      if (requiresAuth) {
-        const token = await getAuthToken()
-        if (token) headers['Authorization'] = `Bearer ${token}`
-      }
-      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        method: 'POST',
-        headers,
-        body: formData,
-      })
-
-      if (response.status === 401 && requiresAuth && !retry) {
-        const hasRefreshToken = await getRefreshToken()
-        const newToken = await refreshAccessToken()
-        if (newToken) {
-          return doUpload(true)
-        }
-        if (!hasRefreshToken) {
-          tokenStorage.clear()
-        }
-throw new ApiError('Session expired. Please log in again.', 401, undefined, 'SESSION_EXPIRED')
-      }
-
-      const data = await response.json()
-if (!response.ok || !data.success) {
-    throw new ApiError(data.message ?? 'Upload failed', response.status, data.data, 'UPLOAD_FAILED')
-  }
-      return data.data as T
-    }
-
-    return doUpload(isRetryUpload)
-  },
+  upload: <T>(endpoint: string, formData: FormData, requiresAuth = true) =>
+    request<T>(endpoint, { method: 'POST', body: formData }, requiresAuth),
 }
 
-export { getAuthToken, getRefreshToken, setTokens, clearTokens, refreshAccessToken }
+export { getAuthToken, getRefreshToken, setTokens, clearTokens, refreshAccessToken, refreshOrSignOut }

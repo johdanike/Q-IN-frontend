@@ -19,14 +19,15 @@ function clearSessionProfileCache(): void {
 }
 
 export async function resetAppCache(): Promise<void> {
-  flushPendingWrites()
   try {
-    useQueueStore.setState({ cohorts: [], queues: [], activeTicket: null, lastJoinError: null })
+    useQueueStore.setState({ cohorts: [], queues: [], activeTicket: null, lastJoinError: null, syncError: null })
   } catch {}
   try {
     useNotificationStore.setState({ items: [] })
   } catch {}
   clearSessionProfileCache()
+  // Anything still waiting to be written belongs to the old session; write it before removing the keys.
+  flushPendingWrites()
   try {
     localStorage.removeItem(USER_KEY)
     localStorage.removeItem(DATA_KEY)

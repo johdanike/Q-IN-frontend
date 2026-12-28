@@ -21,8 +21,8 @@ export interface CreateWebhookRequest {
   url: string
   secretKey: string
   events: string[]
-  retryCount: number
-  timeoutMs: number
+  retryCount?: number
+  timeoutMs?: number
 }
 
 export interface UpdateWebhookRequest {
@@ -40,8 +40,8 @@ export interface WebhookDelivery {
   endpointId: string
   eventType: string
   payload: string
-  responseStatus: number
-  responseBody: string
+  responseStatus: number | null
+  responseBody: string | null
   attempt: number
   success: boolean
   errorMessage?: string
@@ -99,8 +99,8 @@ export const webhooksApi = {
     return api.delete<void>(API_ENDPOINTS.webhooks.delete(id))
   },
 
-  async test(id: string): Promise<void> {
-    return api.post<void>(API_ENDPOINTS.webhooks.test(id))
+  async test(id: string): Promise<WebhookDelivery> {
+    return api.post<WebhookDelivery>(API_ENDPOINTS.webhooks.test(id))
   },
 
   async getDeliveries(id: string, page = 0, size = 20): Promise<DeliveriesResponse> {

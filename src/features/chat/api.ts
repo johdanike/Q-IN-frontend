@@ -1,115 +1,162 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient, type PaginatedResponse } from '../../../lib/api-client';
-import type { Message, Mention, Topic, ChatUserSearchResult, TopicContextType } from './types';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from '@tanstack/react-query'
+import { useChannel } from '../../hooks/useRealtime'
+import { apiClient, type PaginatedResponse } from '../../lib/api-client'
+import type { ChatUserSearchResult, Mention, Message, Topic, TopicContextType } from './types'
+
+const BASE = '/api/chat'
 
 export const chatKeys = {
   topics: ['chat', 'topics'] as const,
+  topic: (topicId: string) => ['chat', 'topics', 'one', topicId] as const,
   messages: (topicId: string) => ['chat', 'messages', topicId] as const,
   mentions: ['chat', 'mentions'] as const,
-  userSearch: (q: string) => ['chat', 'users', 'search', q] as const,
-};
+}
 
-export function useTopics(contextType?: TopicContextType) {
-  return useQuery<Topic[]>({
-    queryKey: [...chatKeys.topics, contextType],
-    queryFn: async () => {
-      const params = contextType ? `?contextType=${contextType}&page=0&size=100` : '?page=0&size=100';
-      const data = await apiClient.get<Topic[]>(`/api/chat/topics${params}`, true);
-      return data;
+/** One page at a time; the next one loads on request. */
+function usePages<T>(queryKey: readonly unknown[], path: string, size: number) {
+  return useInfiniteQuery({
+    queryKey,
+    queryFn: async ({ pageParam }) => {
+      const page = await apiClient.get<PaginatedResponse<T>>(
+        `${path}${path.includes('?') ? '&' : '?'}page=${pageParam}&size=${size}`,
+        true,
+      )
+      return page.content
     },
-  });
+    initialPageParam: 0,
+    getNextPageParam: (last: T[], all: T[][]) => (last.length < size ? undefined : all.length),
+  })
+}
+
+export function useTopics(contextType: TopicContextType | null) {
+  return usePages<Topic>(
+    [...chatKeys.topics, 'list', contextType],
+    `${BASE}/topics${contextType ? `?contextType=${contextType}` : ''}`,
+    20,
+  )
+}
+
+export function useTopic(topicId: string) {
+  return useQuery<Topic>({
+    queryKey: chatKeys.topic(topicId),
+    queryFn: () => apiClient.get<Topic>(`${BASE}/topics/${topicId}`),
+    enabled: !!topicId,
+    refetchInterval: 30000,
+  })
 }
 
 export function useCreateTopic() {
-  const qc = useQueryClient();
-  return useMutation<Topic, Error, { title: string; description?: string; contextType?: TopicContextType }>({
-    mutationFn: async (data) => {
-      const topic = await apiClient.post<Topic>('/api/chat/topics', data, true);
-      return topic;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: chatKeys.topics });
-    },
-  });
+  const qc = useQueryClient()
+  return useMutation<
+    Topic,
+    Error,
+    { title: string; description?: string; contextType: TopicContextType; contextId?: string }
+  >({
+    mutationFn: (data) => apiClient.post<Topic>(`${BASE}/topics`, data, true),
+    onSuccess: () => qc.invalidateQueries({ queryKey: chatKeys.topics }),
+  })
 }
 
-export function useLockUnlockTopic() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, { topicId: string; lock: boolean }>({
-    mutationFn: async ({ topicId, lock }) => {
-      await apiClient.patch(`/api/chat/topics/${topicId}/lock`, { lock }, true);
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: chatKeys.topics });
-    },
-  });
+/** Admins only. */
+export function useModerateTopic() {
+  const qc = useQueryClient()
+  return useMutation<unknown, Error, { topicId: string; action: 'lock' | 'pin'; on: boolean }>({
+    mutationFn: ({ topicId, action, on }) =>
+      apiClient.patch(`${BASE}/topics/${topicId}/${action}`, { [action]: on }, true),
+    onSuccess: () => qc.invalidateQueries({ queryKey: chatKeys.topics }),
+  })
 }
 
 export function useDeleteTopic() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, string>({
-    mutationFn: async (topicId: string) => {
-      await apiClient.delete(`/api/chat/topics/${topicId}`, true);
-    },
+  const qc = useQueryClient()
+  return useMutation<unknown, Error, string>({
+    mutationFn: (topicId) => apiClient.delete(`${BASE}/topics/${topicId}`, true),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: chatKeys.topics });
+      void qc.invalidateQueries({ queryKey: chatKeys.topics })
+      void qc.invalidateQueries({ queryKey: chatKeys.mentions })
     },
-  });
+  })
 }
 
-export function useMessages(topicId: string, pageSize = 50) {
-  return useInfiniteQuery<Message[], Error>({
-    queryKey: chatKeys.messages(topicId),
-    queryFn: async ({ pageParam = 0 }) => {
-      const data = await apiClient.get<PaginatedResponse<Message>>(
-        `/api/chat/topics/${topicId}/messages?page=${pageParam}&size=${pageSize}`,
-        true,
-      );
-      return data.content;
-    },
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.length < pageSize ? undefined : allPages.length,
-    initialPageParam: 0,
-    enabled: !!topicId,
-  });
+export function useMessages(topicId: string) {
+  return usePages<Message>(chatKeys.messages(topicId), `${BASE}/topics/${topicId}/messages`, 50)
+}
+
+/** Put a new or changed message into a loaded topic, once, however it arrived. */
+export function applyMessage(client: QueryClient, message: Message): void {
+  client.setQueryData<InfiniteData<Message[], number>>(chatKeys.messages(message.topicId), (old) => {
+    if (!old) return old
+    if (old.pages.some((page) => page.some((item) => item.id === message.id))) {
+      return { ...old, pages: old.pages.map((page) => page.map((item) => (item.id === message.id ? message : item))) }
+    }
+    // An edit to a message that is not loaded yet will be fetched with its page.
+    if (message.editedAt || message.deleted) return old
+    const [first = [], ...rest] = old.pages
+    return { ...old, pages: [[message, ...first], ...rest] }
+  })
+  void client.invalidateQueries({ queryKey: chatKeys.topics })
+  // Editing or deleting can add or remove a mention.
+  if (message.editedAt || message.deleted) void client.invalidateQueries({ queryKey: chatKeys.mentions })
 }
 
 export function useSendMessage() {
-  const qc = useQueryClient();
+  const qc = useQueryClient()
   return useMutation<Message, Error, { topicId: string; content: string; replyToMessageId?: string }>({
-    mutationFn: async ({ topicId, content, replyToMessageId }) => {
-      const message = await apiClient.post<Message>(
-        `/api/chat/topics/${topicId}/messages`,
-        { content, replyToMessageId },
-        true,
-      );
-      return message;
-    },
-    onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: chatKeys.messages(data.topicId) });
-    },
-  });
+    mutationFn: ({ topicId, ...body }) => apiClient.post<Message>(`${BASE}/topics/${topicId}/messages`, body, true),
+    onSuccess: (message) => applyMessage(qc, message),
+  })
+}
+
+export function useEditMessage() {
+  const qc = useQueryClient()
+  return useMutation<Message, Error, { id: string; content: string }>({
+    mutationFn: ({ id, content }) => apiClient.patch<Message>(`${BASE}/messages/${id}`, { content }, true),
+    onSuccess: (message) => applyMessage(qc, message),
+  })
+}
+
+export function useDeleteMessage() {
+  const qc = useQueryClient()
+  return useMutation<Message, Error, string>({
+    mutationFn: (id) => apiClient.delete<Message>(`${BASE}/messages/${id}`, true),
+    onSuccess: (message) => applyMessage(qc, message),
+  })
 }
 
 export function useMentions() {
-  return useQuery<Mention[]>({
-    queryKey: chatKeys.mentions,
-    queryFn: async () => {
-      const data = await apiClient.get<Mention[]>('/api/chat/mentions/me', true);
-      return data;
-    },
-    refetchInterval: 30000,
-  });
+  return usePages<Mention>([...chatKeys.mentions, 'list'], `${BASE}/mentions/me`, 20)
 }
 
-export function useUserSearch() {
-  return useMutation<ChatUserSearchResult[], Error, string>({
-    mutationFn: async (q: string) => {
-      const data = await apiClient.get<ChatUserSearchResult[]>(
-        `/api/chat/users/search?q=${encodeURIComponent(q)}&limit=10`,
-        true,
-      );
-      return data;
-    },
-  });
+/** Lives in the topic list, which is on every chat page, and keeps all mention data fresh. */
+export function useUnreadMentions(): number {
+  const qc = useQueryClient()
+  // A mention also arrives as a notification.
+  useChannel('/user/queue/notifications', () => {
+    void qc.invalidateQueries({ queryKey: chatKeys.mentions })
+  })
+  const { data = 0 } = useQuery<number>({
+    queryKey: [...chatKeys.mentions, 'unread'],
+    queryFn: () => apiClient.get<number>(`${BASE}/mentions/me/unread-count`, true),
+    refetchInterval: 30000,
+  })
+  return data
+}
+
+export function useMarkMentionsRead() {
+  const qc = useQueryClient()
+  return useMutation<void, Error, void>({
+    mutationFn: () => apiClient.patch<void>(`${BASE}/mentions/read-all`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: chatKeys.mentions }),
+  })
+}
+
+export function searchChatUsers(q: string): Promise<ChatUserSearchResult[]> {
+  return apiClient.get<ChatUserSearchResult[]>(`${BASE}/users/search?q=${encodeURIComponent(q)}&limit=10`)
 }

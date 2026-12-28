@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./palette.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -66,6 +67,38 @@
 .scrollbar-slim::-webkit-scrollbar-thumb {
   border-radius: 9999px;
   background: rgb(100 116 139 / 0.35);
+}
+
+/*
+ * Announcement cards carry white text, so their colour must never go missing. Plain hex
+ * colours also work in older phone browsers, which drop Tailwind's oklch() ones, and
+ * "only light" stops a phone's forced dark mode from recolouring the cards.
+ */
+.announcement-card {
+  /* "hidden" still lets a tap near the edge scroll the text out of view; "clip" does not. */
+  overflow: hidden;
+  overflow: clip;
+  color-scheme: only light;
+  color: #fff;
+  background: var(--card-color) linear-gradient(to bottom right, var(--card-from), var(--card-color), var(--card-to));
+}
+
+.announcement-general {
+  --card-from: #2734ce;
+  --card-color: #3245e9;
+  --card-to: #6d28d9;
+}
+
+.announcement-important {
+  --card-from: #9f1239;
+  --card-color: #be123c;
+  --card-to: #9a3412;
+}
+
+.announcement-event {
+  --card-from: #115e59;
+  --card-color: #0f766e;
+  --card-to: #155e75;
 }
 
 /* ---------- motion ---------- */

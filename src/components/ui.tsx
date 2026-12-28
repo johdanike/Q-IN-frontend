@@ -2,6 +2,7 @@ import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
   ReactNode,
+  Ref,
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from 'react'
@@ -74,7 +75,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex select-none items-center justify-center rounded-xl font-medium transition-colors',
+        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-xl font-medium transition-colors',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
         'disabled:cursor-not-allowed',
         BUTTON_VARIANTS[variant],
@@ -146,7 +147,7 @@ export function CardHeader({
           <p className="mt-0.5 text-[13px] text-slate-500 dark:text-slate-400">{description}</p>
         ) : null}
       </div>
-      {action}
+      {action ? <div className="shrink-0">{action}</div> : null}
     </div>
   )
 }
@@ -208,7 +209,7 @@ export function Badge({
 const FIELD_BASE =
   'w-full rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 transition-colors ' +
   'focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 focus:outline-none ' +
-  'dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-500'
+  'dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-400'
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string
@@ -287,6 +288,7 @@ export function Select({ label, hint, className, children, id, ...props }: Selec
 }
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  ref?: Ref<HTMLTextAreaElement>
   label?: string
   hint?: string
 }
@@ -442,9 +444,9 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative w-full max-w-lg animate-scale-in rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        className="relative flex max-h-full w-full max-w-lg animate-scale-in flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-900"
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex shrink-0 items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">{title}</h2>
             {description ? (
@@ -460,8 +462,8 @@ export function Modal({
             <IconClose className="h-5 w-5" />
           </button>
         </div>
-        <div className="mt-5">{children}</div>
-        {footer ? <div className="mt-6 flex justify-end gap-2">{footer}</div> : null}
+        <div className="-mx-5 mt-4 min-h-0 overflow-y-auto overscroll-contain px-5 py-1">{children}</div>
+        {footer ? <div className="mt-5 flex shrink-0 justify-end gap-2">{footer}</div> : null}
       </div>
     </div>
   )
@@ -524,7 +526,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 px-6 py-12 text-center dark:border-slate-700">
-      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-400">
         {icon}
       </div>
       <p className="mt-4 font-display text-[15px] font-semibold text-slate-900 dark:text-white">{title}</p>
@@ -584,15 +586,15 @@ export function StatTile({
 
 const TOAST_STYLES: Record<ToastTone, { wrapper: string; icon: ReactNode }> = {
   success: {
-    wrapper: 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200',
+    wrapper: 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100',
     icon: <IconCheckCircle className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />,
   },
   error: {
-    wrapper: 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200',
+    wrapper: 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-100',
     icon: <IconAlert className="h-5 w-5 text-rose-600 dark:text-rose-400" />,
   },
   info: {
-    wrapper: 'border-brand-200 bg-brand-50 text-brand-900 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200',
+    wrapper: 'border-brand-200 bg-brand-50 text-brand-900 dark:border-brand-600 dark:bg-brand-950 dark:text-brand-100',
     icon: <IconInfo className="h-5 w-5 text-brand-600 dark:text-brand-400" />,
   },
 }

@@ -1,130 +1,94 @@
-import { useLocation } from 'react-router-dom';
-import { useTopics, useLockUnlockTopic, useDeleteTopic } from '../api';
-import { isAdmin } from '../../../lib/auth';
-import type { Topic } from '../types';
+import { useState } from 'react'
+import { NavLink } from 'react-router-dom'
+import { Button } from '../../../components/ui'
+import { IconLock, IconPlus } from '../../../components/icons'
+import { cn } from '../../../lib/utils'
+import { useTopics, useUnreadMentions } from '../api'
+import type { TopicContextType } from '../types'
+import { LoadMore } from './LoadMore'
 
-export function TopicList() {
-  const location = useLocation()
-  const pathname = location.pathname;
-  const { data: topics, isLoading } = useTopics();
-  const lockUnlock = useLockUnlockTopic();
-  const deleteTopic = useDeleteTopic();
-  const admin = isAdmin();
+const FILTERS: { value: TopicContextType | null; label: string }[] = [
+  { value: null, label: 'All' },
+  { value: 'GENERAL', label: 'General' },
+  { value: 'QUEUE', label: 'Queues' },
+  { value: 'SPACE', label: 'Space' },
+]
 
-  if (isLoading) {
-    return (
-      <div className="flex h-full items-center justify-center text-slate-400">
-        Loading topics…
-      </div>
-    );
-  }
+const rowStyle = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    'block min-w-0 flex-1 px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60',
+    isActive && 'bg-brand-50 dark:bg-brand-500/15',
+  )
 
-  const topicList = topics ?? [];
-
-  const handleToggleLock = async (topic: Topic) => {
-    try {
-      await lockUnlock.mutateAsync({ topicId: topic.id, lock: !topic.isLocked });
-    } catch {
-      // Error already surfaced by mutation
-    }
-  };
-
-  const handleDelete = async (topic: Topic) => {
-    if (!window.confirm(`Delete topic "${topic.name}"? This cannot be undone.`)) return;
-    try {
-      await deleteTopic.mutateAsync(topic.id);
-    } catch {
-      // Error surfaced by mutation
-    }
-  };
+export function TopicList({ onCreate }: { onCreate: () => void }) {
+  const [filter, setFilter] = useState<TopicContextType | null>(null)
+  const query = useTopics(filter)
+  const { data, isLoading, error } = query
+  const topics = [...new Map((data?.pages.flat() ?? []).map((topic) => [topic.id, topic])).values()]
+  const unread = useUnreadMentions()
 
   return (
-    <div className="h-full overflow-y-auto border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950">
-      <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-slate-900 dark:text-white uppercase tracking-wider">
-          Topics
-        </h2>
-        {admin && (
-          <button
-            className="h-8 px-3 rounded-lg bg-brand-600 text-white text-xs font-medium hover:bg-brand-700 transition-colors"
-            onClick={() => {}}
-          >
-            Create Topic
-          </button>
-        )}
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+        <h2 className="font-display text-[15px] font-semibold text-slate-900 dark:text-white">Topics</h2>
+        <Button size="sm" leftIcon={<IconPlus className="h-3.5 w-3.5" />} onClick={onCreate}>
+          New topic
+        </Button>
       </div>
-      <div className="overflow-y-auto">
-        {topicList.length === 0 ? (
-          <div className="p-4 text-center text-sm text-slate-400 dark:text-slate-500">
-            No topics yet
-          </div>
+      <nav className="flex-1 overflow-y-auto" aria-label="Chat topics">
+        <NavLink to="/app/chat/mentions" className={rowStyle}>
+          <span className="flex items-center justify-between text-[13px] font-medium text-slate-700 dark:text-slate-300">
+            Mentions
+            {unread ? (
+              <span className="rounded-full bg-rose-500 px-1.5 text-[10px] font-bold text-white">{unread}</span>
+            ) : null}
+          </span>
+        </NavLink>
+        <div className="flex gap-1 border-t border-slate-100 px-3 py-2 dark:border-slate-800" role="group" aria-label="Filter topics">
+          {FILTERS.map(({ value, label }) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+              className={cn(
+                'rounded-lg px-2 py-1 text-[12px] font-medium text-slate-500 dark:text-slate-400',
+                filter === value && 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {topics.length === 0 ? (
+          <p className="px-4 py-8 text-center text-[13px] text-slate-500 dark:text-slate-400">
+            {isLoading ? 'Loading topics…' : (error?.message ?? (filter ? 'No topics of this kind yet.' : 'No topics yet. Start the first one.'))}
+          </p>
         ) : (
-          topicList.map((topic: Topic) => {
-            const isActive = pathname === `/app/chat/${topic.id}`;
-            return (
-              <div
-                key={topic.id}
-                className={`border-b border-slate-100 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/50 ${isActive ? 'bg-brand-50 dark:bg-brand-900/20 border-brand-200 dark:border-brand-500' : ''}`}
-              >
-                <a
-                  href={`/app/chat/${topic.id}`}
-                  className="flex items-center gap-3 px-4 py-3 text-slate-600 dark:text-slate-300"
-                >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-brand-600 dark:bg-brand-900/30 dark:text-brand-400 shrink-0">
-                    {topic.name.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-medium truncate">
-                        {topic.name}
+          <ul className="border-t border-slate-100 dark:border-slate-800">
+            {topics.map((topic) => (
+              <li key={topic.id} className="flex items-center border-b border-slate-100 dark:border-slate-800">
+                <NavLink to={`/app/chat/${topic.id}`} className={rowStyle}>
+                  <span className="flex items-center gap-1.5 text-[13px] font-medium text-slate-900 dark:text-white">
+                    <span className="truncate">{topic.title}</span>
+                    {topic.isPinned ? (
+                      <span className="shrink-0 rounded bg-brand-100 px-1 text-[10px] font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
+                        Pinned
                       </span>
-                      {topic.isLocked ? (
-                        <span className="h-2 w-2 rounded-full bg-slate-400 dark:bg-slate-500"></span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {topic.description ?? 'No description'}
-                    </p>
-                  </div>
-                  <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                    {topic.messageCount}
+                    ) : null}
+                    {topic.isLocked ? <IconLock className="h-3 w-3 shrink-0 text-slate-400" /> : null}
                   </span>
-                </a>
-                {admin && (
-                  <div className="px-4 py-2 flex items-center justify-end gap-2">
-                    <button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handleToggleLock(topic);
-                      }}
-                      className={`h-7 px-2 rounded text-xs font-medium transition-colors ${
-                        topic.isLocked
-                          ? 'bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-800'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600'
-                      }`}
-                        disabled={lockUnlock.isPending}
-                    >
-                      {lockUnlock.isPending ? '…' : topic.isLocked ? 'Unlock' : 'Lock'}
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handleDelete(topic);
-                      }}
-                      className="h-7 px-2 rounded text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-900/20 disabled:opacity-50 transition-colors"
-                      disabled={deleteTopic.isPending}
-                    >
-                      {deleteTopic.isPending ? '…' : 'Delete'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })
+                  <span className="block truncate text-[12px] text-slate-500 dark:text-slate-400">
+                    {topic.messageCount} {topic.messageCount === 1 ? 'message' : 'messages'}
+                    {topic.description ? ` · ${topic.description}` : ''}
+                  </span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
+        <LoadMore query={query} label="Load more topics" />
+      </nav>
     </div>
-  );
+  )
 }

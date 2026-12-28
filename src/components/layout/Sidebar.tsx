@@ -4,10 +4,12 @@ import { cn, roleLabel } from '../../lib/utils'
 import { useAuthStore } from '../../stores/auth'
 import { terminateSession } from '../../session/sessionTermination'
 import { useUiStore } from '../../stores/ui'
-import { useQueueStore } from '../../stores/queue'
+import { totalWaiting, useQueueStore } from '../../stores/queue'
 import { Logo } from '../Logo'
 import { Avatar, Badge, Button } from '../ui'
 import {
+  IconChat,
+  IconClock,
   IconClose,
   IconGrid,
   IconLogout,
@@ -30,10 +32,12 @@ interface NavItem {
 const WORKSPACE: NavItem[] = [
   { to: '/app/dashboard', label: 'Overview', icon: IconGrid },
   { to: '/app/queues', label: 'Queues', icon: IconQueue },
+  { to: '/app/chat', label: 'Community chat', icon: IconChat },
 ]
 
 const MANAGE: NavItem[] = [
   { to: '/app/cohorts', label: 'Cohorts', icon: IconUsers, roles: ['ADMIN', 'SUPER_ADMIN'] },
+  { to: '/app/history', label: 'Queue history', icon: IconClock, roles: ['ADMIN', 'SUPER_ADMIN'] },
   { to: '/app/admin', label: 'Admin console', icon: IconShield, roles: ['ADMIN', 'SUPER_ADMIN'] },
   { to: '/app/super-admin', label: 'Platform', icon: IconSparkles, roles: ['SUPER_ADMIN'] },
 ]
@@ -51,10 +55,8 @@ export function Sidebar() {
   const role = user?.role ?? 'NATIVE'
 
   const visibleManage = MANAGE.filter((item) => !item.roles || item.roles.includes(role as 'ADMIN' | 'SUPER_ADMIN'))
-  const waiting = queues.reduce(
-    (sum, queue) => sum + queue.entries.filter((entry) => entry.status === 'WAITING').length,
-    0,
-  )
+  const openQueues = queues.filter((queue) => queue.isOpen)
+  const waiting = totalWaiting(openQueues)
 
   const handleLogout = async () => {
     await terminateSession('MANUAL', { navigate })
@@ -88,7 +90,8 @@ export function Sidebar() {
               </p>
           </div>
           <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
-            {waiting} people waiting across {queues.filter((queue) => queue.isOpen).length} open queues.
+            {waiting} {waiting === 1 ? 'person' : 'people'} waiting across {openQueues.length} open{' '}
+            {openQueues.length === 1 ? 'queue' : 'queues'}.
           </p>
           {activeTicket ? (
             <Badge tone="brand" className="mt-2.5" dot>
@@ -156,7 +159,7 @@ function NavGroup({
 }) {
   return (
     <div>
-      <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
+      <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
         {label}
       </p>
       <ul className="space-y-1">

@@ -34,30 +34,14 @@ export function AdminLoginPage() {
     clearError()
 
     try {
-      // Try admin login first
-      await login(userIdentifier, pin, true, false)
-    } catch (adminError) {
-      // If admin login fails with 401, try super-admin login
-      const isUnauthorized = adminError instanceof Error && adminError.message.includes('401')
-      if (isUnauthorized) {
-        try {
-          await login(userIdentifier, pin, false, true)
-        } catch (superAdminError) {
-          throw superAdminError
-        }
-      } else {
-        throw adminError
-      }
+      await login(userIdentifier, pin, true)
+    } catch {
+      return // The store holds the message shown below.
     }
-
-    const nextUser = useAuthStore.getState().user
-    if (!nextUser) return
-    notify(`Welcome back, ${nextUser.name.split(' ')[0]}`)
-    if (nextUser.role === 'SUPER_ADMIN') {
-      navigate(nextUser.emailVerified ? '/app/super-admin' : '/verify-email')
-    } else {
-      navigate(nextUser.emailVerified ? '/app/admin' : '/verify-email')
-    }
+    const signedIn = useAuthStore.getState().user
+    if (!signedIn) return
+    notify(`Welcome back, ${signedIn.name.split(' ')[0]}`)
+    navigate(signedIn.role === 'SUPER_ADMIN' ? '/app/super-admin' : '/app/admin')
   }
 
   return (

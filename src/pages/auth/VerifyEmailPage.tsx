@@ -11,7 +11,7 @@ const CODE_LENGTH = 6
 export function VerifyEmailPage() {
   const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
-  const verifyEmail = useAuthStore((state) => state.verifyEmail)
+  const verifyEmail = useAuthStore((state) => state.verifyEmailAndLogin)
   const resendVerification = useAuthStore((state) => state.resendVerification)
   const loading = useAuthStore((state) => state.loading)
   const error = useAuthStore((state) => state.error)
@@ -27,17 +27,21 @@ export function VerifyEmailPage() {
 
   const code = digits.join('')
 
+  /** Fill from `index` on: phone autofill puts the whole code into one box. */
   const setDigit = (index: number, raw: string) => {
-    const char = raw.replace(/\D/g, '').slice(-1)
+    let chars = raw.replace(/\D/g, '')
+    // Typing over a filled box gives the old and the new digit; keep the new one.
+    if (chars.length === 2 && digits[index]) chars = chars.replace(digits[index], '')
     setLocalError(null)
     setDigits((current) => {
       const next = [...current]
-      next[index] = char
+      if (!chars) next[index] = ''
+      chars.slice(0, CODE_LENGTH - index).split('').forEach((char, offset) => {
+        next[index + offset] = char
+      })
       return next
     })
-    if (char && index < CODE_LENGTH - 1) {
-      refs.current[index + 1]?.focus()
-    }
+    if (chars) refs.current[Math.min(index + chars.length, CODE_LENGTH - 1)]?.focus()
   }
 
   const handleKeyDown = (index: number, event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -69,11 +73,6 @@ export function VerifyEmailPage() {
     setLocalError(null)
     try {
       await verifyEmail(user?.email ?? '', code)
-      const state = useAuthStore.getState()
-      if (state.error) {
-        setLocalError(state.error)
-        return
-      }
       notify('Email verified — welcome to Q-In')
       navigate('/app/dashboard')
     } catch (err) {
@@ -131,7 +130,6 @@ export function VerifyEmailPage() {
               onKeyDown={(event) => handleKeyDown(index, event)}
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={1}
               aria-label={`Digit ${index + 1}`}
               className="h-13 w-full rounded-xl border border-slate-300 bg-white text-center font-display text-lg font-semibold text-slate-900 transition-colors focus:border-brand-500 focus:ring-4 focus:ring-brand-500/10 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               style={{ height: 52 }}

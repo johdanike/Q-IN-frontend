@@ -8,14 +8,17 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "dependencies": {
     "@stomp/stompjs": "^7.5.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.4",
     "@vitejs/plugin-react": "^4.2.1",
+    "docx": "9.16.2",
     "jsqr": "^1.4.0",
+    "pdfmake": "0.3.16",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -23,6 +26,7 @@
     "sockjs-client": "^1.6.1",
     "tailwindcss": "^4.3.5",
     "vite": "^5.4.10",
+    "write-excel-file": "4.1.18",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },

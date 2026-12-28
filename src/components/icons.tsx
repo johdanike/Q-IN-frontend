@@ -62,6 +62,13 @@ export const IconBell = (p: IconProps) => (
   </Svg>
 )
 
+export const IconMegaphone = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m3 11 18-5v12L3 14v-3z" />
+    <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+  </Svg>
+)
+
 export const IconSettings = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="3" />
@@ -302,6 +309,30 @@ export const IconEdit = (p: IconProps) => (
   </Svg>
 )
 
+export const IconDownload = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+  </Svg>
+)
+
+export const IconExpand = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" />
+  </Svg>
+)
+
+export const IconPin = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 17v5M5 17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V6a2 2 0 0 0 0-4H9a2 2 0 0 0 0 4v4.8a2 2 0 0 1-1.1 1.7l-1.8.9A2 2 0 0 0 5 15.2Z" />
+  </Svg>
+)
+
+export const IconList = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+  </Svg>
+)
+
 export const IconFilter = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z" />
@@ -332,5 +363,13 @@ export const IconPhone = (p: IconProps) => (
 export const IconMessageCircle = (p: IconProps) => (
   <Svg {...p}>
     <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+  </Svg>
+)
+
+export const IconChat = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 12a8 8 0 0 1-8 8H4l2.2-3A8 8 0 1 1 21 12Z" />
+    <path d="M9 11h7" />
+    <path d="M9 14h4" />
   </Svg>
 )

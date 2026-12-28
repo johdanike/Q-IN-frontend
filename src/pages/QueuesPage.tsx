@@ -2,12 +2,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { QueueCard } from '../components/QueueCard'
-import { Button, Card, EmptyState, Input, Modal } from '../components/ui'
+import { Badge, Button, Card, EmptyState, Input, Modal } from '../components/ui'
 import { IconPlus, IconQueue, IconSearch } from '../components/icons'
 import { useAuthStore } from '../stores/auth'
-import { useQueueStore } from '../stores/queue'
+import { todayISO, useQueueStore } from '../stores/queue'
+import { SwapHistory } from '../features/queue-swap/components/SwapHistory'
+import { fetchMyHistory, type QueueRecord } from '../lib/api'
+import { OUTCOMES } from '../lib/outcomes'
 import { useUiStore } from '../stores/ui'
-import { cn } from '../lib/utils'
+import { cn, formatDate, formatTime } from '../lib/utils'
+import { hoursError } from '../lib/queueHours'
 
 type Tab = 'all' | 'open' | 'joined' | 'history'
 
@@ -15,14 +19,12 @@ export function QueuesPage() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const queues = useQueueStore((state) => state.queues)
-  const cohorts = useQueueStore((state) => state.cohorts)
   const activeTicket = useQueueStore((state) => state.activeTicket)
   const addQueue = useQueueStore((state) => state.addQueue)
   const user = useAuthStore((state) => state.user)
   const notify = useUiStore((state) => state.notify)
 
   const q = params.get('q') ?? ''
-  const cohortFilter = params.get('cohort') ?? 'all'
   const tab = (params.get('tab') as Tab | null) ?? 'all'
 
   const [modalOpen, setModalOpen] = useState(false)
@@ -32,26 +34,23 @@ export function QueuesPage() {
     recurring: false,
     serviceTimeMinutes: 5,
     gracePeriodMinutes: 1,
+    opensAt: '',
+    closesAt: '',
   })
+  const [creating, setCreating] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
   const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date())
-  const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
-  const hydrateTodayQueues = useQueueStore((state) => state.hydrateTodayQueues)
-  const userName = user?.name
+  const today = todayISO()
+  const [history, setHistory] = useState<QueueRecord[]>([])
 
+  // Reload when the user's ticket changes: that is when a visit ends.
+  const ticketQueueId = activeTicket?.queueId
   useEffect(() => {
-    const hydrate = async () => {
-      try {
-        await (canManage ? hydrateFromBackend() : hydrateTodayQueues())
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to load queues'
-        notify(message, 'error')
-      }
-    }
-    void hydrate()
-  }, [hydrateFromBackend, hydrateTodayQueues, canManage, notify])
+    fetchMyHistory()
+      .then(setHistory)
+      .catch(() => {})
+  }, [ticketQueueId])
 
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -63,37 +62,22 @@ export function QueuesPage() {
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return queues.filter((queue) => {
-      const cohortName = cohorts.find((cohort) => cohort.id === queue.cohortId)?.name ?? ''
       const matchesSearch =
-        !needle ||
-        queue.name.toLowerCase().includes(needle) ||
-        (queue.description ?? '').toLowerCase().includes(needle) ||
-        cohortName.toLowerCase().includes(needle)
-      const matchesCohort = cohortFilter === 'all' || queue.cohortId === cohortFilter
-
-      const hasHistory = userName
-        ? (queue.entries ?? []).some(
-            (entry) => entry.name === userName && (entry.status === 'SERVED' || entry.status === 'SKIPPED'),
-          )
-        : false
-
+        !needle || queue.name.toLowerCase().includes(needle) || (queue.queueDate ?? '').includes(needle)
       const isJoined = activeTicket?.queueId === queue.id
       const isOpenToday = Boolean(queue.isOpen) && (!queue.queueDate || queue.queueDate === today)
 
-      const matchesTab =
-        tab === 'all'
-          ? true
-          : tab === 'open'
-            ? isOpenToday
-            : tab === 'joined'
-              ? isJoined
-              : hasHistory
-      return matchesSearch && matchesCohort && matchesTab
+      const matchesTab = tab === 'open' ? isOpenToday : tab === 'joined' ? isJoined : true
+      return matchesSearch && matchesTab
     })
-  }, [queues, cohorts, q, cohortFilter, tab, activeTicket, today, userName])
+  }, [queues, q, tab, activeTicket, today])
 
   const submitQueue = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (creating) return
+    const wrongHours = hoursError(form.opensAt, form.closesAt)
+    if (wrongHours) return setFormError(wrongHours)
+    setCreating(true)
     const name = form.name.trim() || 'General Queue'
     const capacity = Math.max(1, Number(form.capacity) || 20)
     const serviceTimeMinutes = Math.max(1, Number(form.serviceTimeMinutes) || 5)
@@ -102,18 +86,20 @@ export function QueuesPage() {
     try {
       await addQueue({
         name,
-        description: form.recurring ? 'Recurring daily queue' : 'Queue',
         capacity,
-        avgServiceMinutes: serviceTimeMinutes,
         recurring: form.recurring,
         serviceTimeMinutes,
         gracePeriodMinutes,
+        opensAt: form.opensAt,
+        closesAt: form.closesAt,
       })
       notify('Queue created', 'success')
       setModalOpen(false)
-      setForm({ name: '', capacity: '20', recurring: false, serviceTimeMinutes: 5, gracePeriodMinutes: 1 })
+      setForm({ name: '', capacity: '20', recurring: false, serviceTimeMinutes: 5, gracePeriodMinutes: 1, opensAt: '', closesAt: '' })
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Failed to create queue')
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -125,17 +111,7 @@ export function QueuesPage() {
       count: queues.filter((queue) => queue.isOpen && (!queue.queueDate || queue.queueDate === today)).length,
     },
     { id: 'joined', label: 'Joined', count: activeTicket ? 1 : 0 },
-    {
-      id: 'history',
-      label: 'History',
-      count: userName
-        ? queues.filter((queue) =>
-            (queue.entries ?? []).some(
-              (entry) => entry.name === userName && (entry.status === 'SERVED' || entry.status === 'SKIPPED'),
-            ),
-          ).length
-        : 0,
-    },
+    { id: 'history', label: 'My history', count: history.length },
   ]
 
   return (
@@ -199,17 +175,17 @@ export function QueuesPage() {
         </div>
       </div>
 
-      {filtered.length ? (
+      {tab === 'history' ? (
+        <div className="space-y-4">
+          <HistoryList records={history} />
+          <SwapHistory />
+        </div>
+      ) : filtered.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((queue) => (
             <QueueCard
               key={queue.id}
               queue={queue}
-              cohortName={
-                queue.queueDate
-                  ? `Date: ${queue.queueDate}`
-                  : cohorts?.find((cohort) => cohort.id === queue.cohortId)?.name ?? 'Queue'
-              }
               joined={activeTicket?.queueId === queue.id}
               userId={user?.id ?? ''}
             />
@@ -220,7 +196,7 @@ export function QueuesPage() {
           <EmptyState
             icon={<IconQueue className="h-5 w-5" />}
             title="No queues found"
-            description="Try a different search or create a new queue."
+            description={canManage ? 'Try a different search or create a new queue.' : 'No queue matches right now. Check back shortly.'}
             action={
               <Button variant="outline" size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
                 Clear filters
@@ -240,7 +216,9 @@ export function QueuesPage() {
             <Button variant="ghost" onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={submitQueue}>Create queue</Button>
+            <Button onClick={submitQueue} loading={creating}>
+              Create queue
+            </Button>
           </>
         }
       >
@@ -285,6 +263,27 @@ export function QueuesPage() {
               }}
             />
           </div>
+          <div>
+            <div className="grid grid-cols-2 gap-3">
+              <Input
+                label="Opens at (optional)"
+                name="queue-opens-at"
+                type="time"
+                value={form.opensAt}
+                onChange={(event) => setForm({ ...form, opensAt: event.target.value })}
+              />
+              <Input
+                label="Closes at (optional)"
+                name="queue-closes-at"
+                type="time"
+                value={form.closesAt}
+                onChange={(event) => setForm({ ...form, closesAt: event.target.value })}
+              />
+            </div>
+            <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">
+              Nigerian time. The queue opens and closes by itself, and a recurring queue keeps these hours every day.
+            </p>
+          </div>
           <label className="flex items-center gap-2.5 text-[13px] text-slate-700 dark:text-slate-300">
             <input
               type="checkbox"
@@ -300,5 +299,36 @@ export function QueuesPage() {
         </form>
       </Modal>
     </div>
+  )
+}
+
+function HistoryList({ records }: { records: QueueRecord[] }) {
+  if (!records.length) {
+    return (
+      <Card>
+        <EmptyState
+          icon={<IconQueue className="h-5 w-5" />}
+          title="No past queues"
+          description="Queues you finish will be listed here."
+        />
+      </Card>
+    )
+  }
+  return (
+    <Card>
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        {records.map((record) => (
+          <li key={record.id} className="flex items-center justify-between gap-3 px-5 py-3.5">
+            <div className="min-w-0">
+              <p className="truncate text-[13.5px] font-medium text-slate-900 dark:text-white">{record.queueName}</p>
+              <p className="text-[12px] text-slate-500 dark:text-slate-400">
+                {formatDate(record.endedAt)} at {formatTime(record.endedAt)}
+              </p>
+            </div>
+            <Badge tone={OUTCOMES[record.outcome].tone}>{OUTCOMES[record.outcome].label}</Badge>
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }

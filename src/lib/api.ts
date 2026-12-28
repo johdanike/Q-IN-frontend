@@ -12,14 +12,16 @@
 
 export const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
-import { getOrCreateDeviceId, regenerateDeviceId } from './device'
+import { refreshOrSignOut } from '../api/client'
+import { getOrCreateDeviceId } from './device'
 import { tokenStorage } from '../auth/tokenStorage'
 import { terminateSession } from '../session/sessionTermination'
+import type { ServiceTimerStatus } from '../realtime/queueWebSocket'
 import { normalizeTotpCodeResponse, type TotpCodeResponse } from './totp'
 
 const REQUEST_TIMEOUT_MS = 90_000
 
-/** In-flight request dedup cache: key = method + path + params hash. */
+/** Identical GETs that overlap share one request. Writes are never merged. */
 const inflight = new Map<string, Promise<unknown>>()
 
 function requestKey(method: string, path: string, params?: Record<string, string | undefined>): string {
@@ -79,7 +81,7 @@ export interface ErrorResponse {
 
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-  /** JSON body (mutually exclusive with `form`). */
+  /** JSON body, or FormData for uploads. */
   body?: unknown
   /** URL query params; values are stringified. */
   params?: Record<string, string | undefined>
@@ -103,7 +105,8 @@ async function requestOnce<T>(path: string, options: RequestOptions, token: stri
   }
 
   const headers: Record<string, string> = {}
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const isForm = body instanceof FormData
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   if (auth && token) headers.Authorization = `Bearer ${token}`
   
   // Always attach X-Device-Id header
@@ -117,7 +120,7 @@ async function requestOnce<T>(path: string, options: RequestOptions, token: stri
     response = await fetch(url.toString(), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     })
   } catch (error) {
@@ -147,13 +150,6 @@ async function requestOnce<T>(path: string, options: RequestOptions, token: stri
     const errMsg = envelope.message || `Request failed (${response.status})`
     const errorCode = (envelope as unknown as ErrorResponse).code
     
-    // Handle specific error codes from backend
-    if (response.status === 400 && errorCode === 'DEVICE_ID_REQUIRED') {
-      // Auto-retry with regenerated device ID
-      regenerateDeviceId()
-      throw new ApiError('Device ID was invalid. A new device ID has been generated. Please try again.', 400, 'DEVICE_ID_REQUIRED')
-    }
-    
     if (response.status === 401) {
       if (errorCode === 'SESSION_INVALIDATED') {
         // Don't attempt refresh, immediately terminate session
@@ -170,13 +166,7 @@ async function requestOnce<T>(path: string, options: RequestOptions, token: stri
       throw new ApiError('This account is already linked to another device. Please contact your admin to reset your device binding.', 403, 'DEVICE_MISMATCH')
     }
     
-    // Standard error handling
-    const apiError = new ApiError(errMsg, response.status)
-    // Attach error code if present
-    if (errorCode) {
-      (apiError as any).code = errorCode
-    }
-    throw apiError
+    throw new ApiError(errMsg, response.status, errorCode)
   }
 
   // If there's no `data` field, the entire response body is the data.
@@ -191,7 +181,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const key = requestKey(method, path, params)
 
   // Return in-flight promise for identical concurrent requests
-  if (inflight.has(key)) {
+  if (method === 'GET' && inflight.has(key)) {
     return inflight.get(key) as Promise<T>
   }
 
@@ -204,7 +194,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
   })()
 
-  inflight.set(key, promise)
+  if (method === 'GET') inflight.set(key, promise)
 
   try {
     return await promise
@@ -222,15 +212,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       !isSessionInvalidated
 
     if (canRefresh) {
-      try {
-        const refreshed = await refreshAccessToken(tokens.refreshToken)
-        const { data } = await requestOnce<T>(path, options, refreshed.accessToken)
-        return data
-      } catch (refreshError) {
-        // Transient/network errors on refresh must not bounce the user or clear tokens.
-        // Only explicit logout clears the session.
-        throw refreshError
-      }
+      const accessToken = await refreshOrSignOut()
+      if (accessToken) return (await requestOnce<T>(path, options, accessToken)).data
     }
 
     // 401 and other errors: throw without clearing tokens or bouncing.
@@ -306,74 +289,19 @@ export async function resendVerification(email: string): Promise<string> {
   })
 }
 
-export async function refreshAccessToken(refreshToken: string): Promise<Tokens> {
-  const current = loadTokens()
-  const data = await request<BackendLoginResponse>('/api/v1/users/refresh-token', {
-    method: 'POST',
-    params: { refreshToken },
-    auth: false,
-    allowRefresh: false,
-  })
-  // An empty string means "refresh-only session"; prefer the id returned by
-  // the backend so subsequent user-scoped URLs are never built with `//`.
-  const nextUserId = current?.userId || data.userId
-  tokenStorage.set(data.accessToken, data.refreshToken, nextUserId)
-  return { accessToken: data.accessToken, refreshToken: data.refreshToken, userId: nextUserId }
-}
-
-export async function logoutUser(): Promise<void> {
-  await terminateSession()
-}
-
-/** Upload a profile picture directly (multipart). Returns the picture URL from backend. */
-export async function uploadProfilePicture(userId: string, dataUrl: string): Promise<string> {
-  const tokens = loadTokens()
-  const blob = await (await fetch(dataUrl)).blob()
+/** Upload a profile picture. Returns its public URL. */
+export async function uploadProfilePicture(userId: string, file: File): Promise<string> {
   const form = new FormData()
-  form.append('file', blob, 'profile.png')
-
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
-  try {
-    const response = await fetch(`${API_BASE}/api/v1/users/${userId}/profile-picture`, {
-      method: 'POST',
-      headers: tokens?.accessToken ? { Authorization: `Bearer ${tokens.accessToken}` } : undefined,
-      body: form,
-      signal: controller.signal,
-    })
-    if (!response.ok) {
-      const text = await response.text().catch(() => '')
-      throw new ApiError(text || `Profile picture upload failed (${response.status})`, response.status)
-    }
-    const data = await response.json()
-    if (typeof data?.data === 'string') return data.data
-    return data?.data?.url ?? data?.data?.profilePictureUrl ?? ''
-  } finally {
-    clearTimeout(timer)
-  }
+  form.append('file', file)
+  const data = await request<string | null>(`/api/v1/users/${requireUserId(userId)}/profile-picture`, {
+    method: 'POST',
+    body: form,
+  })
+  return data ?? ''
 }
 
-/** Fetch user's profile picture URL from backend. */
-export async function fetchProfilePictureUrl(userId: string): Promise<string | null> {
-  const tokens = loadTokens()
-  if (!tokens?.accessToken) return null
-
-  try {
-    const response = await fetch(`${API_BASE}/api/v1/users/${userId}/profile-picture`, {
-      headers: { Authorization: `Bearer ${tokens.accessToken}` },
-    })
-    if (!response.ok) return null
-    const data = await response.json()
-    if (typeof data?.data === 'string') return data.data
-    return data?.data?.url ?? data?.data?.profilePictureUrl ?? null
-  } catch {
-    return null
-  }
-}
-
-/** Cache keys for profile picture URLs. */
+/** Cache key for profile picture URLs. */
 const PROFILE_PICTURE_CACHE_KEY = 'qin:profile-picture:'
-const PROFILE_PICTURE_ETAG_KEY = 'qin:profile-picture:etag:'
 
 /** Get cached profile picture URL for a user. */
 export function getCachedProfilePictureUrl(userId: string): string | null {
@@ -390,80 +318,6 @@ export function setCachedProfilePictureUrl(userId: string, url: string): void {
     sessionStorage.setItem(`${PROFILE_PICTURE_CACHE_KEY}${userId}`, url)
   } catch {
     // Ignore storage errors
-  }
-}
-
-/** Get cached ETag for conditional requests. */
-export function getCachedProfilePictureETag(userId: string): string | null {
-  try {
-    return sessionStorage.getItem(`${PROFILE_PICTURE_ETAG_KEY}${userId}`)
-  } catch {
-    return null
-  }
-}
-
-/** Set cached ETag. */
-export function setCachedProfilePictureETag(userId: string, etag: string): void {
-  try {
-    sessionStorage.setItem(`${PROFILE_PICTURE_ETAG_KEY}${userId}`, etag)
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-/** Poll for profile picture updates (with ETag for efficiency). */
-export async function pollProfilePictureUpdates(
-  userId: string,
-  onUpdate: (url: string) => void,
-  intervalMs = 30_000
-): Promise<() => void> {
-  let stopped = false
-  
-  const poll = async () => {
-    if (stopped) return
-    
-    const etag = getCachedProfilePictureETag(userId)
-    const headers: Record<string, string> = {}
-    if (etag) headers['If-None-Match'] = etag
-    
-    const tokens = loadTokens()
-    if (tokens?.accessToken) headers.Authorization = `Bearer ${tokens.accessToken}`
-    
-    try {
-      const response = await fetch(`${API_BASE}/api/v1/users/${userId}/profile-picture`, { headers })
-      
-      if (response.status === 304) {
-        // Not modified - no update
-        return
-      }
-      
-      if (!response.ok) return
-      
-      const newEtag = response.headers.get('ETag')
-      if (newEtag) setCachedProfilePictureETag(userId, newEtag)
-      
-      const data = await response.json()
-      const url = data.data?.url ?? data.data?.profilePictureUrl ?? null
-      
-      if (url) {
-        setCachedProfilePictureUrl(userId, url)
-        onUpdate(url)
-      }
-    } catch {
-      // Ignore polling errors
-    }
-  }
-  
-  // Initial fetch
-  await poll()
-  
-  // Set up interval
-  const intervalId = setInterval(poll, intervalMs)
-  
-  // Return cleanup function
-  return () => {
-    stopped = true
-    clearInterval(intervalId)
   }
 }
 
@@ -507,6 +361,9 @@ export interface BackendQueue {
   serviceTimeMinutes?: number
   /** Grace period in minutes (new API). */
   gracePeriodMinutes?: number
+  /** Daily hours, Lagos time. */
+  opensAt?: string | null
+  closesAt?: string | null
 }
 
 /**
@@ -537,6 +394,10 @@ function normalizeQueueList(raw: unknown): BackendQueue[] {
 
 export interface BackendQueueUser {
   id?: string
+  userId?: string
+  joinedAt?: string | null
+  /** Set once an admin has called this person to the front. */
+  calledAt?: string | null
   firstName?: string
   lastName?: string
   username: string
@@ -545,7 +406,7 @@ export interface BackendQueueUser {
   cohort?: string
   /** Current backend responses use `cohortName`; `cohort` is kept for older responses. */
   cohortName?: string
-  whatsAppNumber?: string
+  whatsAppNumber?: string | null
   numberInQueue: number
   inQueue?: boolean
   checkedIn?: boolean
@@ -630,12 +491,88 @@ export async function fetchQueueUsers(queueId: string): Promise<BackendQueueUser
   return request<BackendQueueUser[]>(`/api/queue/${queueId}/users`)
 }
 
-export async function fetchQueueById(queueId: string): Promise<BackendQueue> {
-  return request<BackendQueue>(`/api/queue/${queueId}`)
+export async function fetchQueueById(queueId: string): Promise<BackendQueue | null> {
+  return normalizeBackendQueue(await request<unknown>(`/api/queue/${queueId}`))
 }
 
-export async function fetchQueueStats(queueId: string): Promise<string> {
-  return request<string>(`/api/queue/${queueId}/stats`)
+/** The signed-in user's place in line, or null when they are not in a queue. */
+export interface BackendTicket {
+  queue: BackendQueue
+  entry: BackendQueueUser
+  estimatedWaitMinutes: number
+}
+
+export async function fetchTicket(userId: string): Promise<BackendTicket | null> {
+  const ticket = await request<BackendTicket | null>(`/api/queue/${requireUserId(userId)}/ticket`)
+  const queue = normalizeBackendQueue(ticket?.queue)
+  return ticket?.entry && queue ? { ...ticket, queue } : null
+}
+
+export async function checkIn(userId: string): Promise<void> {
+  await request(`/api/queue/${requireUserId(userId)}/check-in`, { method: 'POST' })
+}
+
+export async function checkOut(userId: string): Promise<void> {
+  await request(`/api/queue/${requireUserId(userId)}/check-out`, { method: 'POST' })
+}
+
+/** Finish whoever is being served and call the next person. */
+export async function callNext(
+  queueId: string,
+): Promise<{ served: BackendQueueUser | null; called: BackendQueueUser | null }> {
+  return request(`/api/queue/${queueId}/call-next`, { method: 'POST' })
+}
+
+export async function serveUser(queueId: string, userId: string): Promise<void> {
+  await request(`/api/queue/${queueId}/users/${requireUserId(userId)}/serve`, { method: 'POST' })
+}
+
+export async function skipUser(queueId: string, userId: string): Promise<void> {
+  await request(`/api/queue/${queueId}/users/${requireUserId(userId)}/skip`, { method: 'POST' })
+}
+
+export async function reopenQueue(queueId: string): Promise<void> {
+  await request(`/api/queue/${queueId}/reopen`, { method: 'POST' })
+}
+
+export interface QueueRecord {
+  id: string
+  queueId: string
+  queueName: string
+  queueDate: string | null
+  userId: string
+  userName: string
+  cohortName: string | null
+  outcome: 'SERVED' | 'SKIPPED' | 'LEFT' | 'EXPIRED'
+  joinedAt: string | null
+  endedAt: string
+}
+
+/** Everyone who has finished with a queue (admins). */
+export async function fetchQueueHistory(queueId: string): Promise<QueueRecord[]> {
+  return request<QueueRecord[]>(`/api/queue/${queueId}/history`)
+}
+
+/** The signed-in user's own past queues. */
+export async function fetchMyHistory(): Promise<QueueRecord[]> {
+  return request<QueueRecord[]>('/api/queue/history/me')
+}
+
+export interface TodaySummary {
+  queues: number
+  openQueues: number
+  waiting: number
+  served: number
+  skipped: number
+}
+
+export async function fetchTodaySummary(): Promise<TodaySummary> {
+  return request<TodaySummary>('/api/queue/summary/today')
+}
+
+/** Today's totals for the pages people see before signing in. */
+export async function fetchPublicSummary(): Promise<Pick<TodaySummary, 'openQueues' | 'waiting' | 'served'>> {
+  return request('/api/public/summary', { auth: false, allowRefresh: false })
 }
 
 /** Get current TOTP code for a queue (changes every 30s). */
@@ -662,10 +599,10 @@ export interface BackendCreateQueuePayload {
   maxCapacity: number
   name: string
   recurring?: boolean
-  /** Service time in minutes (new API). */
-  serviceTimeMinutes: number
-  /** Grace period in minutes (new API). */
-  gracePeriodMinutes: number
+  serviceTimeMinutes?: number
+  gracePeriodMinutes?: number
+  opensAt?: string | null
+  closesAt?: string | null
 }
 
 export async function createQueueOnBackend(payload: BackendCreateQueuePayload): Promise<BackendQueue | null> {
@@ -677,22 +614,9 @@ export async function createQueueOnBackend(payload: BackendCreateQueuePayload): 
 // Service Timer
 // ---------------------------------------------------------------------------
 
-export interface ServiceTimerStatus {
-  hasServiceTimer: boolean
-  serviceTimeMinutes: number
-  gracePeriodMinutes: number
-  totalAllowedMinutes: number
-  remainingSeconds: number
-  isTimerRunning: boolean
-  isAtFront: boolean
-  expiresAtEpochMillis: number
-}
-
 export async function fetchServiceTimerStatus(userId: string): Promise<ServiceTimerStatus> {
-  return request<ServiceTimerStatus>(`/api/queue/${userId}/service-timer`)
+  return request<ServiceTimerStatus>(`/api/queue/${requireUserId(userId)}/service-timer`)
 }
-
-export const getServiceTimerStatus = fetchServiceTimerStatus
 
 export async function startServiceTimer(userId: string): Promise<void> {
   await request(`/api/queue/${userId}/service-timer/start`, { method: 'POST' })
@@ -706,12 +630,18 @@ export interface BackendNotification {
   id: string
   title: string
   message: string
+  type: string
   read: boolean
   createdAt: string
+  relatedEntityId?: string | null
+  relatedEntityType?: string | null
 }
 
 export async function fetchNotifications(): Promise<BackendNotification[]> {
-  return request<BackendNotification[]>('/api/v1/notifications')
+  const page = await request<{ content: BackendNotification[] }>('/api/v1/notifications', {
+    params: { page: '0', size: '40' },
+  })
+  return page.content
 }
 
 export async function fetchUnreadCount(): Promise<number> {

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useMemo, useState, useEffect } from 'react'
 import { PageHeader } from '../components/PageHeader'
 import { QueueCard } from '../components/QueueCard'
-import { Avatar, Button, Card, CardHeader, EmptyState, Progress } from '../components/ui'
+import { Button, Card, CardHeader, EmptyState, Progress } from '../components/ui'
 import {
   IconArrowRight,
   IconChevronRight,
@@ -11,99 +11,53 @@ import {
   IconSparkles,
   IconUsers,
 } from '../components/icons'
-import { formatWait, greeting, timeAgo, waitMinutes } from '../lib/utils'
+import { averageService, formatWait, greeting, timeAgo } from '../lib/utils'
 import { useAuthStore } from '../stores/auth'
-import { useNotificationStore } from '../stores/notifications'
-import { positionOf, useQueueStore } from '../stores/queue'
-import { useUiStore } from '../stores/ui'
+import { useNotificationStore, visibleNotifications } from '../stores/notifications'
+import { totalWaiting, useQueueStore } from '../stores/queue'
+import { fetchTodaySummary, type TodaySummary } from '../lib/api'
+import { Announcements } from '../features/announcements/Announcements'
+import { TicketActions } from '../components/queue/TicketActions'
 
 export function DashboardPage() {
   const user = useAuthStore((state) => state.user)
   const queues = useQueueStore((state) => state.queues)
-  const cohorts = useQueueStore((state) => state.cohorts)
   const activeTicket = useQueueStore((state) => state.activeTicket)
-  const leaveQueue = useQueueStore((state) => state.leaveQueue)
-  const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
-  const hydrateTodayQueues = useQueueStore((state) => state.hydrateTodayQueues)
   const notifications = useNotificationStore((state) => state.items)
-  const notify = useUiStore((state) => state.notify)
+  const prefs = useNotificationStore((state) => state.prefs)
 
   const [date] = useState(() => new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))
 
-  // Hydrate queues from backend on mount and when regaining focus
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
+  const [summary, setSummary] = useState<TodaySummary | null>(null)
+
+  // Queues refresh through AppShell; the day's totals follow them.
   useEffect(() => {
-    const hydrate = async () => {
-      try {
-        // Admins see all queues; members see today's open queues
-        await hydrateTodayQueues()
-      } catch {
-        // Fall through — local state may still have cached queues
-      }
-    }
-    void hydrate()
-    window.addEventListener('focus', hydrate)
-    const id = window.setInterval(hydrate, 10000)
+    if (!isAdmin) return
+    let cancelled = false
+    fetchTodaySummary()
+      .then((data) => {
+        if (!cancelled) setSummary(data)
+      })
+      .catch(() => {})
     return () => {
-      window.removeEventListener('focus', hydrate)
-      window.clearInterval(id)
+      cancelled = true
     }
-  }, [hydrateTodayQueues])
-
-  // Index cohorts by id once: O(n) instead of O(n*m) per render
-  const cohortById = useMemo(() => new Map(cohorts.map((c) => [c.id, c])), [cohorts])
-  const queueById = useMemo(() => new Map(queues.map((q) => [q.id, q])), [queues])
-  const queuesByCohort = useMemo(
-    () => queues.reduce<Record<string, typeof queues>>((acc, q) => {
-      const bucket = acc[q.cohortId ?? ''] ?? []
-      acc[q.cohortId ?? ''] = [...bucket, q]
-      return acc
-    }, {} as Record<string, typeof queues>),
-    [queues],
-  )
-
-  // Pre-compute cohort stats for member counts
-  const cohortsWithCounts = useMemo(
-    () => cohorts.map((cohort) => {
-      const cohortQueues = queuesByCohort[cohort.id] ?? []
-      const allEntryIds = new Set<string>()
-      let waiting = 0
-      for (const queue of cohortQueues) {
-        for (const entry of queue.entries ?? []) {
-          if (!allEntryIds.has(entry.id)) {
-            allEntryIds.add(entry.id)
-          }
-          if (entry.status === 'WAITING') waiting += 1
-        }
-      }
-      return { ...cohort, memberCount: allEntryIds.size, waiting, cohortQueues }
-    }),
-    [cohorts, queuesByCohort],
-  )
+  }, [isAdmin, queues])
 
   const openQueues = useMemo(() => queues.filter((queue) => queue.isOpen), [queues])
-  const totalWaiting = useMemo(
-    () =>
-      queues.reduce(
-        (sum: number, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
-        0,
-      ),
-    [queues],
-  )
-  const avgWait = useMemo(
-    () => (openQueues.length ? Math.round(openQueues.reduce((sum, queue) => sum + (queue.avgServiceMinutes ?? 0), 0) / openQueues.length) : 0),
-    [openQueues],
-  )
+  const waiting = totalWaiting(openQueues)
 
-  const activeQueue = useMemo(() => (activeTicket ? queueById.get(activeTicket.queueId) : undefined), [activeTicket, queueById])
-  const position = useMemo(() => (activeQueue && activeTicket ? positionOf(activeQueue, activeTicket.entryId) : 0), [activeQueue, activeTicket])
-  const eta = useMemo(() => (activeQueue ? waitMinutes(position, activeQueue.avgServiceMinutes ?? 0) : 0), [activeQueue, position])
+  const activeQueue = queues.find((queue) => queue.id === activeTicket?.queueId)
+  const position = activeTicket?.position ?? 0
+  const activity = useMemo(() => visibleNotifications(notifications, prefs).slice(0, 4), [notifications, prefs])
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow={date}
         title={`${greeting()}, ${user?.name.split(' ')[0] ?? 'there'}`}
-        description="Here is what is happening across your cohorts today."
+        description="Here is what is happening in your queues today."
         actions={
           <Link to="/app/queues">
             <Button leftIcon={<IconQueue className="h-4 w-4" />}>Browse queues</Button>
@@ -121,10 +75,7 @@ export function DashboardPage() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ring-white/20">
-                  In queue
-                </span>
-                <span className="truncate text-[12px] text-white/70">
-                  {cohortById.get(activeQueue.cohortId ?? '')?.name}
+                  {activeTicket.called ? 'You have been called' : activeTicket.checkedIn ? 'Checked in' : 'In queue'}
                 </span>
               </div>
 
@@ -134,18 +85,18 @@ export function DashboardPage() {
                 </p>
                 <div className="pb-1">
                   <p className="text-[13px] font-medium text-white/90">{activeQueue.name}</p>
-                  <p className="text-[12px] text-white/60">in line right now</p>
+                  <p className="text-[12px] text-white/60">{position === 1 ? 'it is your turn' : 'in line right now'}</p>
                 </div>
               </div>
 
               <div className="mt-5 max-w-md">
                 <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-white/70">
                   <span>Estimated wait</span>
-                  <span>{formatWait(eta)}</span>
+                  <span>{formatWait(activeTicket.estimatedWaitMinutes)}</span>
                 </div>
                 <Progress
-                  value={Math.max(1, position)}
-                  max={Math.max(position, (activeQueue.entries ?? []).filter((entry) => entry.status === 'WAITING').length)}
+                  value={Math.max(1, (activeQueue.currentOccupants ?? position) - position + 1)}
+                  max={Math.max(position, activeQueue.currentOccupants ?? 0)}
                   tone="white"
                   className="bg-white/20"
                 />
@@ -158,15 +109,7 @@ export function DashboardPage() {
                   View queue
                 </Button>
               </Link>
-              <Button
-                variant="ghostInverse"
-                onClick={async () => {
-                  await leaveQueue()
-                  if (!useQueueStore.getState().activeTicket) notify('You left the queue.', 'info')
-                }}
-              >
-                Leave queue
-              </Button>
+              <TicketActions inverse />
             </div>
           </div>
         </Card>
@@ -178,7 +121,7 @@ export function DashboardPage() {
             </span>
             <div>
               <p className="font-display text-[15px] font-semibold text-slate-900 dark:text-white">
-                You are not in a queue yet
+                You are not in a queue
               </p>
               <p className="mt-0.5 text-[13px] text-slate-600 dark:text-slate-400">
                 Join a line and we will track your position and wait time in real time.
@@ -193,12 +136,14 @@ export function DashboardPage() {
         </Card>
       )}
 
+      <Announcements />
+
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MiniStat label="Open queues" value={openQueues.length} hint={`${queues.length} total`} tone="brand" icon={<IconQueue className="h-4 w-4" />} />
-        <MiniStat label="People waiting" value={totalWaiting} hint="across all cohorts" tone="violet" icon={<IconUsers className="h-4 w-4" />} />
-        <MiniStat label="Your cohorts" value={cohorts.length} hint="active this term" tone="success" icon={<IconSparkles className="h-4 w-4" />} />
-        <MiniStat label="Average wait" value={`${avgWait}m`} hint="open queues" tone="warning" icon={<IconClock className="h-4 w-4" />} />
+        <MiniStat label="People waiting" value={waiting} hint="in open queues" tone="violet" icon={<IconUsers className="h-4 w-4" />} />
+        <MiniStat label={isAdmin ? 'Served today' : 'Your cohort'} value={isAdmin ? (summary?.served ?? '…') : (user?.cohortName ?? '—')} hint={isAdmin ? `${summary?.skipped ?? '…'} skipped` : 'chosen at sign-up'} tone="success" icon={<IconSparkles className="h-4 w-4" />} />
+        <MiniStat label="Service time" value={averageService(openQueues)} hint="per person, open queues" tone="warning" icon={<IconClock className="h-4 w-4" />} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -222,7 +167,6 @@ export function DashboardPage() {
                 <QueueCard
                   key={queue.id}
                   queue={queue}
-                  cohortName={cohortById.get(queue.cohortId ?? '')?.name ?? 'Cohort'}
                   joined={activeTicket?.queueId === queue.id}
                   userId={user?.id}
                 />
@@ -239,42 +183,12 @@ export function DashboardPage() {
 
         <aside className="space-y-6">
           <Card>
-            <CardHeader title="Your cohorts" description="Jump back into a group." />
-            <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-              {cohortsWithCounts.map((cohort) => {
-                const cohortQueues = queuesByCohort[cohort.id] ?? []
-                const waiting = cohortQueues.reduce(
-                  (sum: number, queue: { entries?: { status: string }[] }) =>
-                    sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
-                  0,
-                )
-                return (
-                  <li key={cohort.id}>
-                    <Link
-                      to={`/app/queues?cohort=${cohort.id}`}
-                      className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60"
-                    >
-                      <Avatar name={cohort.name} size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">
-                          {cohort.name}
-                        </p>
-                        <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                          {cohort.memberCount} members · {waiting} waiting
-                        </p>
-                      </div>
-                      <IconChevronRight className="h-4 w-4 shrink-0 text-slate-300 dark:text-slate-600" />
-                    </Link>
-                  </li>
-                )
-              })}
-            </ul>
-          </Card>
-
-          <Card>
             <CardHeader title="Recent activity" description="The last few things that happened." />
             <ul className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">
-              {notifications.slice(0, 4).map((item) => (
+              {activity.length === 0 ? (
+                <li className="px-5 py-4 text-[12.5px] text-slate-500 dark:text-slate-400">Nothing yet.</li>
+              ) : null}
+              {activity.map((item) => (
                 <li key={item.id} className="flex gap-3 px-5 py-3">
                   <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />
                   <div className="min-w-0">
@@ -284,7 +198,7 @@ export function DashboardPage() {
                     <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
                       {item.message}
                     </p>
-                    <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500">
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                       {timeAgo(item.createdAt)}
                     </p>
                   </div>
@@ -334,7 +248,7 @@ function MiniStat({
           <p className="mt-1 font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
             {value}
           </p>
-          <p className="mt-1 text-[11.5px] text-slate-400 dark:text-slate-500">{hint}</p>
+          <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">{hint}</p>
         </div>
         <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>{icon}</span>
       </div>

@@ -25,9 +25,9 @@ export function ForgotPasswordPage() {
     try {
       await forgotPassword(email)
       setSent(true)
-      notify('Reset code sent to your email', 'info')
+      notify('Check your email for the reset link', 'info')
     } catch {
-      setError('Failed to send reset code. Please try again.')
+      setError('Could not send the reset link. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -38,8 +38,8 @@ export function ForgotPasswordPage() {
       title={sent ? 'Check your inbox' : 'Reset your PIN'}
       subtitle={
         sent
-          ? `If an account exists for ${email}, a 4-digit reset code is on its way.`
-          : 'Enter your email and we will send you a 4-digit reset code.'
+          ? `If an account exists for ${email}, a reset link is on its way.`
+          : 'Enter your email and we will send you a link to choose a new PIN.'
       }
       footer={
         <Link
@@ -57,10 +57,10 @@ export function ForgotPasswordPage() {
             <IconCheckCircle className="h-6 w-6" />
           </span>
           <p className="mt-3 text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-            Reset code sent
+            Reset link sent
           </p>
           <p className="mt-1 text-[13px] leading-relaxed text-emerald-800/80 dark:text-emerald-200/70">
-            The code expires in 30 minutes. Check your spam folder if you don&apos;t see it.
+            The link expires in 15 minutes. Check your spam folder if you don&apos;t see it.
           </p>
           <Button
             variant="outline"
@@ -92,7 +92,7 @@ export function ForgotPasswordPage() {
             required
           />
           <Button type="submit" size="lg" className="w-full" loading={loading}>
-            {loading ? 'Sending…' : 'Send reset code'}
+            {loading ? 'Sending…' : 'Send reset link'}
           </Button>
         </form>
       )}

@@ -1,68 +1,54 @@
-import { useEffect, useRef } from 'react'
-import { queueWebSocket, type QueueStatusEvent } from '../realtime/queueWebSocket'
+import { useCallback, useEffect, useRef } from 'react'
 import { useQueueStore } from '../stores/queue'
+import { useNotificationStore } from '../stores/notifications'
+import type { BackendNotification } from '../lib/api'
+import { useChannel, useRealtimeStatus } from './useRealtime'
 
+const POLL_MS = 15_000
+
+/** Keeps queues, the user's ticket and notifications current while the app shell is open. */
 export function useQueueStatusSync(queueId?: string): void {
-  const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
-  const hydrateTodayQueues = useQueueStore((state) => state.hydrateTodayQueues)
-  const lastSyncRef = useRef<number>(0)
+  const refresh = useQueueStore((state) => state.refresh)
+  const loadEntries = useQueueStore((state) => state.loadEntries)
+  const activeQueueId = useQueueStore((state) => state.activeTicket?.queueId)
+  const syncNotifications = useNotificationStore((state) => state.sync)
+  const receive = useNotificationStore((state) => state.receive)
+  const connected = useRealtimeStatus()
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const syncNow = useCallback(async () => {
+    await refresh()
+    if (queueId) await loadEntries(queueId)
+  }, [refresh, loadEntries, queueId])
+
+  // One action on the server sends several events, so collapse them into one refresh.
+  const syncSoon = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => void syncNow(), 250)
+  }, [syncNow])
 
   useEffect(() => {
-    const tokens = JSON.parse(localStorage.getItem('qin:tokens') || '{}')
-    const userId = tokens?.userId
-    if (!userId) return
-
-    const handleSync = () => {
-      // Debounce rapid changes
-      const now = Date.now()
-      if (now - lastSyncRef.current < 1000) return
-      lastSyncRef.current = now
-
-      if (typeof hydrateFromBackend === 'function') {
-        hydrateFromBackend()
-      }
-      if (typeof hydrateTodayQueues === 'function') {
-        hydrateTodayQueues()
-      }
+    const everything = () => {
+      void syncNow()
+      void syncNotifications()
     }
-
-    const handleStatusChange = (event: QueueStatusEvent) => {
-      console.log('[QueueStatus] Status changed:', event)
-      handleSync()
-    }
-
-    const handleOccupancyChange = (event: any) => {
-      console.log('[QueueOccupancy] Occupancy changed:', event)
-      handleSync()
-    }
-
-    const handleUserEvent = (event: any) => {
-      console.log('[QueueUser] User event:', event)
-      handleSync()
-    }
-
-    const handleEntryChange = (event: any) => {
-      console.log('[QueueEntry] Entry changed:', event)
-      handleSync()
-    }
-
-    queueWebSocket.connect(userId, {
-      onQueueStatusChange: handleStatusChange,
-      onQueueOccupancyChange: handleOccupancyChange,
-      onQueueUserEvent: handleUserEvent,
-      onQueueEntryChange: handleEntryChange,
-    })
-
-    // Subscribe to specific queue if provided
-    if (queueId) {
-      queueWebSocket.subscribeToQueue(queueId)
-    }
-
+    everything()
+    window.addEventListener('focus', everything)
+    const id = window.setInterval(everything, POLL_MS)
     return () => {
-      if (queueId) {
-        queueWebSocket.unsubscribeFromQueue(queueId)
-      }
-      queueWebSocket.disconnect()
+      window.removeEventListener('focus', everything)
+      window.clearInterval(id)
+      if (timer.current) clearTimeout(timer.current)
     }
-  }, [hydrateFromBackend, hydrateTodayQueues, queueId])
+    // `connected` re-runs this after a reconnect to catch up on missed events.
+  }, [syncNow, syncNotifications, connected])
+
+  useChannel<BackendNotification>('/user/queue/notifications', receive)
+  useChannel('/user/queue/position', syncSoon)
+  useChannel('/user/queue/ticket', syncSoon)
+
+  const watched = queueId ?? activeQueueId
+  useChannel(watched ? `/topic/queue/${watched}/status` : null, syncSoon)
+  useChannel(watched ? `/topic/queue/${watched}/occupancy` : null, syncSoon)
+  useChannel(watched ? `/topic/queue/${watched}/events` : null, syncSoon)
 }

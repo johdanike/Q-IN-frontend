@@ -32,7 +32,7 @@ export function ResetPasswordPage() {
             className="inline-flex items-center gap-1.5 font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400"
           >
             <IconArrowLeft className="h-4 w-4" />
-            Request new code
+            Request a new link
           </button>
         }
       >
@@ -73,7 +73,7 @@ export function ResetPasswordPage() {
       title={success ? 'PIN reset successful' : 'Set new PIN'}
       subtitle={success
         ? 'Your PIN has been updated. You can now sign in with your new PIN.'
-        : 'Enter your new 4-digit PIN below. The reset token is valid for 30 minutes.'}
+        : 'Enter your new 4-digit PIN below. The reset token is valid for 15 minutes.'}
       footer={
         <Link
           to="/login"

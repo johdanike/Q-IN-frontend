@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Logo } from '../../components/Logo'
-import { Avatar, Badge } from '../../components/ui'
+import { LiveTotals } from '../../components/LiveTotals'
+import { Badge } from '../../components/ui'
 import { useUiStore } from '../../stores/ui'
 import {
   IconCheckCircle,
@@ -80,31 +81,10 @@ export function AuthLayout({
           </ul>
         </div>
 
-        {/* Floating preview card */}
+        {/* Today's totals */}
         <div className="relative mt-auto pt-10">
           <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-md">
-            <div className="flex items-center justify-between">
-              <p className="text-[12px] font-semibold text-white">Lab Equipment Checkout</p>
-              <span className="inline-flex items-center rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-400/25">
-                Open
-              </span>
-            </div>
-            <div className="mt-3 space-y-2">
-              {[
-                { name: 'Chinedu Eze', position: 'Now serving' },
-                { name: 'Amara Nwosu', position: '#2' },
-                { name: 'Adaeze Nwankwo', position: '#3' },
-              ].map((row) => (
-                <div
-                  key={row.name}
-                  className="flex items-center gap-2.5 rounded-xl bg-white/5 px-2.5 py-2 ring-1 ring-white/10"
-                >
-                  <Avatar name={row.name} size="xs" />
-                  <span className="flex-1 text-[12px] font-medium text-white/90">{row.name}</span>
-                  <span className="text-[11px] font-semibold text-brand-200">{row.position}</span>
-                </div>
-              ))}
-            </div>
+            <LiveTotals inverse />
           </div>
           <p className="mt-4 text-[11px] text-white/45">
             © {new Date().getFullYear()} Q-In · Queueni. All rights reserved.
@@ -143,7 +123,7 @@ export function AuthLayout({
           </div>
         </div>
 
-          <div className="mx-auto w-full max-w-[400px] text-center text-[11px] text-slate-400 dark:text-slate-500">
+          <div className="mx-auto w-full max-w-[400px] text-center text-[11px] text-slate-500 dark:text-slate-400">
             <Link to="/" className="hover:text-slate-600 dark:hover:text-slate-300">
               Q-In
             </Link>

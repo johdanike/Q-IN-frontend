@@ -1,128 +1,123 @@
 import { useRef, useState } from 'react'
+import { Button } from '../../../components/ui'
+import { cn } from '../../../lib/utils'
+import { useSendMessage } from '../api'
 import { useMentionAutocomplete } from '../hooks/useMentionAutocomplete'
-
-interface MessageComposerProps {
-  isLocked: boolean;
-  onSend: (content: string) => void;
-  replyToMessage?: { id: string; senderUsername: string; content: string } | null;
-  onClearReply: () => void;
-}
+import type { Message } from '../types'
 
 export function MessageComposer({
+  topicId,
   isLocked,
-  onSend,
-  replyToMessage,
+  replyTo,
   onClearReply,
-}: MessageComposerProps) {
-  const [content, setContent] = useState('');
-  const [localQuery, setLocalQuery] = useState('');
-  const [localResults, setLocalResults] = useState<string[]>([]);
-  const [localHighlighted, setLocalHighlighted] = useState(-1);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [mentionCount, setMentionCount] = useState(0);
+}: {
+  topicId: string
+  isLocked: boolean
+  replyTo: Message | null
+  onClearReply: () => void
+}) {
+  const [content, setContent] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const sendMessage = useSendMessage()
 
-  const {
-    handleTextChange,
-    handleSelect,
-    handleKeyDown,
-    isSearching,
-  } = useMentionAutocomplete({
-    onSelect: (username: string) => {
-      setLocalQuery('');
-      setLocalResults([]);
-      setLocalHighlighted(-1);
-      setContent((prev) => {
-        const before = prev.slice(0, textareaRef.current?.selectionStart ?? 0);
-        const after = prev.slice(textareaRef.current?.selectionEnd ?? 0);
-        return `${before}@${username} ${after}`;
-      });
+  const mentions = useMentionAutocomplete({
+    onSelect: (username) => {
+      const cursor = textareaRef.current?.selectionStart ?? content.length
+      // Replace the half-typed "@na" with the whole name.
+      const before = content.slice(0, cursor).replace(/@[a-zA-Z0-9_.-]*$/, `@${username} `)
+      setContent(before + content.slice(cursor))
+      textareaRef.current?.focus()
     },
-  });
+  })
 
-  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setContent(e.target.value);
-    setMentionCount((e.target.value.match(/@/g) || []).length);
-    const ta = e.target as HTMLTextAreaElement;
-    handleTextChange(ta.value, ta.selectionStart);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!content.trim()) return;
-    onSend(content.trim());
-    setContent('');
-    setLocalQuery('');
-    setLocalResults([]);
-    setLocalHighlighted(-1);
-  };
+  const send = () => {
+    const text = content.trim()
+    if (!text || sendMessage.isPending) return
+    setError(null)
+    sendMessage.mutate(
+      { topicId, content: text, replyToMessageId: replyTo?.id },
+      {
+        onSuccess: () => {
+          setContent('')
+          onClearReply()
+        },
+        // The draft stays, so nothing typed is lost.
+        onError: (err) => setError(err.message),
+      },
+    )
+  }
 
   if (isLocked) {
     return (
-      <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-700 dark:bg-amber-900/30 dark:border-amber-500/40 dark:text-amber-400 text-xs font-medium">
+      <p className="border-t border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
         This topic is locked by an admin. No new messages can be sent.
-      </div>
-    );
-  }
-
-  if (mentionCount > 10) {
-    return (
-      <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 dark:bg-rose-900/20 dark:border-rose-500/40 dark:text-rose-400 text-xs font-medium">
-        Maximum 10 @mentions per message reached.
-      </div>
-    );
+      </p>
+    )
   }
 
   return (
-    <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50">
-      {replyToMessage && (
-        <div className="mb-2 p-2 bg-slate-100 rounded-lg border-l-2 border-brand-500 dark:bg-slate-800 dark:border-brand-500 text-xs text-slate-600 dark:text-slate-400">
-          Replying to <span className="font-medium">{replyToMessage.senderUsername}</span>: {replyToMessage.content}
-          <button
-            onClick={onClearReply}
-            className="ml-2 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
-          >
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        send()
+      }}
+      className="relative border-t border-slate-200 p-3 dark:border-slate-800"
+    >
+      {replyTo ? (
+        <div className="mb-2 flex items-center gap-2 rounded-lg border-l-2 border-brand-500 bg-slate-50 px-3 py-1.5 text-[12px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          <span className="min-w-0 flex-1 truncate">
+            Replying to {replyTo.senderUsername}: {replyTo.content}
+          </span>
+          <button type="button" onClick={onClearReply} aria-label="Cancel reply" className="px-1 text-base">
             ×
           </button>
         </div>
-      )}
-      <div className="relative">
+      ) : null}
+      {error ? <p className="mb-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400">{error}</p> : null}
+      {mentions.results.length ? (
+        <ul className="absolute bottom-full left-3 z-20 mb-1 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
+          {mentions.results.map((username, index) => (
+            <li key={username}>
+              <button
+                type="button"
+                onClick={() => mentions.handleSelect(username)}
+                className={cn(
+                  'w-full px-3 py-2 text-left text-[13px] text-slate-700 dark:text-slate-200',
+                  index === mentions.highlightedIndex && 'bg-brand-50 dark:bg-brand-500/15',
+                )}
+              >
+                @{username}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="flex items-end gap-2">
         <textarea
           ref={textareaRef}
-          className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-brand-500 focus:border-transparent dark:border-slate-700 dark:bg-slate-800 dark:text-white transition-colors resize-none"
           rows={2}
           maxLength={2000}
-          placeholder="Type a message…"
+          aria-label="Message"
+          placeholder="Write a message. Use @ to mention someone."
           value={content}
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
+          onChange={(event) => {
+            setContent(event.target.value)
+            mentions.handleTextChange(event.target.value, event.target.selectionStart)
+          }}
+          onKeyDown={(event) => {
+            if (mentions.handleKeyDown(event)) return
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              send()
+            }
+          }}
+          className="flex-1 resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[13.5px] text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
         />
-        <button
-          type="button"
-          onClick={handleSubmit}
-          className="absolute right-3 top-1/2 -translate-y-1/2 bg-brand-600 text-white px-3 py-1.5 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors"
-          disabled={!content.trim()}
-        >
+        <Button type="submit" loading={sendMessage.isPending} disabled={!content.trim()}>
           Send
-        </button>
+        </Button>
       </div>
-      {localQuery && localResults.length > 0 && (
-        <div className="absolute z-20 mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-lg dark:bg-slate-800 dark:border-slate-700">
-          {localResults.map((username: string, idx: number) => (
-            <button
-              key={username}
-              onClick={() => handleSelect(username)}
-              className={`w-full px-3 py-2 text-left text-sm transition-colors ${idx === localHighlighted ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'}`}
-            >
-              @{username}
-            </button>
-          ))}
-          {isSearching && (
-            <div className="px-3 py-1 text-[10px] text-slate-400 dark:text-slate-500">
-              Searching…
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+    </form>
+  )
 }

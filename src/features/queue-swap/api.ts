@@ -1,74 +1,75 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../../../lib/api-client';
-import type { SwapRequest, SwapAction } from './types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useChannel } from '../../hooks/useRealtime'
+import { apiClient } from '../../lib/api-client'
+import { useQueueStore } from '../../stores/queue'
+import type { SwapRequest } from './types'
 
-export const swapKeys = {
-  incoming: ['swap', 'incoming'] as const,
-  outgoing: ['swap', 'outgoing'] as const,
-};
+const BASE = '/api/queue/swap'
 
-export function useIncomingSwaps() {
-  return useQuery<SwapRequest[]>({
-    queryKey: swapKeys.incoming,
-    queryFn: async () => {
-      const data = await apiClient.get<SwapRequest[]>('/api/queue/swap/incoming', true);
-      return data;
-    },
-    refetchInterval: 10000,
-  });
+/** Every swap list, so one invalidation refreshes them all. */
+const ALL = ['swap'] as const
+
+/** Keeps every swap list current. Mounted once, in the app shell. */
+export function useSwapUpdates() {
+  const qc = useQueryClient()
+  const refresh = () => void qc.invalidateQueries({ queryKey: ALL })
+  useChannel('/user/queue/swaps', refresh)
+  useChannel('/user/queue/ticket', refresh)
 }
 
-export function useOutgoingSwaps() {
+export function useIncomingSwaps(enabled = true) {
   return useQuery<SwapRequest[]>({
-    queryKey: swapKeys.outgoing,
-    queryFn: async () => {
-      const data = await apiClient.get<SwapRequest[]>('/api/queue/swap/outgoing', true);
-      return data;
-    },
+    queryKey: [...ALL, 'incoming'],
+    enabled,
+    queryFn: () => apiClient.get<SwapRequest[]>(`${BASE}/incoming`, true),
+    refetchInterval: 15000,
+  })
+}
+
+export function useOutgoingSwaps(enabled = true) {
+  return useQuery<SwapRequest[]>({
+    queryKey: [...ALL, 'outgoing'],
+    enabled,
+    queryFn: () => apiClient.get<SwapRequest[]>(`${BASE}/outgoing`, true),
+    refetchInterval: 15000,
+  })
+}
+
+export function useSwapHistory(enabled = true) {
+  return useQuery<SwapRequest[]>({
+    queryKey: [...ALL, 'history'],
+    enabled,
+    queryFn: () => apiClient.get<SwapRequest[]>(`${BASE}/history`, true),
+  })
+}
+
+/** Admins only: the open requests in one queue. */
+export function useActiveSwaps(queueId: string, enabled: boolean) {
+  return useQuery<SwapRequest[]>({
+    queryKey: [...ALL, 'active', queueId],
+    enabled,
+    queryFn: () => apiClient.get<SwapRequest[]>(`${BASE}/active?queueId=${encodeURIComponent(queueId)}`, true),
     refetchInterval: 10000,
-  });
+  })
 }
 
 export function useCreateSwap() {
-  const qc = useQueryClient();
+  const qc = useQueryClient()
   return useMutation<SwapRequest, Error, string>({
-    mutationFn: async (targetUserId: string) => {
-      const data = await apiClient.post<SwapRequest>(
-        '/api/queue/swap/request',
-        { targetUserId },
-        true,
-      );
-      return data;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: swapKeys.outgoing });
-      qc.invalidateQueries({ queryKey: swapKeys.incoming });
-    },
-  });
+    mutationFn: (targetUserId) => apiClient.post<SwapRequest>(`${BASE}/request`, { targetUserId }, true),
+    onSettled: () => qc.invalidateQueries({ queryKey: ALL }),
+  })
 }
 
-export function useRespondSwap() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, SwapAction>({
-    mutationFn: async ({ id, action }: SwapAction) => {
-      await apiClient.post<void>(`/api/queue/swap/${id}/${action}`, {}, true);
+/** Confirm and reject are for the person asked, cancel for the requester, override for admins. */
+export function useSwapAction() {
+  const qc = useQueryClient()
+  return useMutation<SwapRequest, Error, { id: string; action: 'confirm' | 'reject' | 'cancel' | 'override' }>({
+    mutationFn: ({ id, action }) => apiClient.post<SwapRequest>(`${BASE}/${id}/${action}`, {}, true),
+    // Also after a failure: the request may have just expired or been cancelled.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ALL })
+      void useQueueStore.getState().refresh()
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: swapKeys.incoming });
-      qc.invalidateQueries({ queryKey: swapKeys.outgoing });
-      qc.invalidateQueries({ queryKey: ['queue'] });
-    },
-  });
-}
-
-export function useCancelSwap() {
-  const qc = useQueryClient();
-  return useMutation<void, Error, string>({
-    mutationFn: async (id: string) => {
-      await apiClient.post<void>(`/api/queue/swap/${id}/cancel`, {}, true);
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: swapKeys.outgoing });
-    },
-  });
+  })
 }

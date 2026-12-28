@@ -13,10 +13,17 @@ export interface User {
   profilePictureUrl?: string | null
   /** Legacy/local avatar (data URL or URL). */
   avatar?: string
+  cohortId?: string | null
+  cohortName?: string | null
 }
 
 export interface QueueEntry {
   id: string
+  userId?: string
+  /** Place in line as the server counts it, starting at 1. */
+  position?: number
+  /** When an admin called this person to the front. */
+  calledAt?: string | null
   name: string
   joinedAt: string
   status: QueueEntryStatus
@@ -32,7 +39,7 @@ export interface QueueEntry {
 export interface Queue {
   id: string
   name: string
-  cohortId?: string
+  cohortId?: string | null
   description: string
   capacity: number
   isOpen: boolean
@@ -44,8 +51,12 @@ export interface Queue {
   serviceTimeMinutes?: number
   /** Grace period in minutes (for service timer). */
   gracePeriodMinutes?: number
+  /** Daily opening and closing times as "HH:mm", Lagos time. */
+  opensAt?: string
+  closesAt?: string
   /** Short code members enter (or scan as a QR) to join. */
-  joinCode: string
+  joinCode?: string
+  /** People in line. Loaded on demand; use `currentOccupants` for counts. */
   entries: QueueEntry[]
   createdAt: string
   /** Real-time occupancy from backend */
@@ -57,13 +68,16 @@ export interface Cohort {
   id: string
   name: string
   description: string
-  memberCount: number
+  /** From the server; missing until it answers. */
+  memberCount?: number
   createdAt: string
   isActive?: boolean
 }
 
 export interface AppNotification {
   id: string
+  /** In-app page this notification is about. */
+  link?: string
   title: string
   message: string
   type: 'QUEUE' | 'SYSTEM' | 'ADMIN'
@@ -76,11 +90,9 @@ export interface AdminRecord {
   name?: string
   email: string
   role: Role
-  /** Backend uses boolean `active`, not string status */
-  active?: boolean
   /** @deprecated Use `active` instead. Kept for backward compatibility. */
   status?: 'ACTIVE' | 'SUSPENDED'
-  lastActive?: string
+  lastLoginAt?: string | null
   /** Whether the admin has a bound device. */
   hasBoundDevice?: boolean
   /** Name of the bound device (e.g., "Chrome on Android"). */
@@ -118,25 +130,20 @@ export interface AdminRecord {
   /** Admin's profile picture URL */
   profilePictureUrl?: string
   /** Admin's cohort ID */
-  cohortId?: string
+  cohortId?: string | null
   /** Admin's cohort name */
   cohortName?: string
   /** Admin's creation timestamp */
   createdAt?: string
 }
 
-export interface WebhookRecord {
-  id: string
-  endpoint: string
-  events: string[]
-  active: boolean
-  deliveries: number
-  failures: number
-  createdAt: string
-}
-
+/** The signed-in user's place in line, as last reported by the server. */
 export interface ActiveTicket {
   queueId: string
   entryId: string
   joinedAt: string
+  position: number
+  checkedIn: boolean
+  called: boolean
+  estimatedWaitMinutes: number
 }

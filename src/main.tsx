@@ -3,6 +3,16 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import './lib/install' // Listens from the start: the browser offers installing only once.
+
+// After an update, a tab that was already open asks for files that are gone. Reload once to get the new version.
+window.addEventListener('vite:preloadError', (event) => {
+  const last = Number(sessionStorage.getItem('qin:reloaded-at') ?? 0)
+  if (Date.now() - last < 60_000) return
+  sessionStorage.setItem('qin:reloaded-at', String(Date.now()))
+  event.preventDefault()
+  window.location.reload()
+})
 
 const container = document.getElementById('root')
 
@@ -10,19 +20,15 @@ if (!container) {
   throw new Error('Root element #root was not found in index.html')
 }
 
-console.log('Mounting React app...')
-
 try {
   const root = createRoot(container)
-  console.log('Root created, rendering...')
   root.render(
     <React.StrictMode>
-      <ErrorBoundary fallback={<div style={{ padding: '20px', fontFamily: 'system-ui', color: 'red' }}><h1>App crashed</h1><p>Please check console for details.</p></div>}>
+      <ErrorBoundary>
         <App />
       </ErrorBoundary>
     </React.StrictMode>,
   )
-  console.log('App rendered successfully')
 } catch (error) {
   console.error('Failed to mount React app:', error)
   container.innerHTML = `
@@ -34,13 +40,10 @@ try {
   `
 }
 
-// Register service worker for PWA offline support
-if ('serviceWorker' in navigator) {
+// Register service worker for PWA offline support. Skipped in development, where it would serve stale modules.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker
     .register('/sw.js', { scope: '/' })
-    .then((registration) => {
-      console.log('Service worker registered:', registration.scope)
-    })
     .catch((error) => {
       console.error('Service worker registration failed:', error)
     })

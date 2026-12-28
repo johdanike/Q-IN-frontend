@@ -1,141 +1,184 @@
-import { useEffect, useRef, useState } from 'react'
-import { useMessages, useSendMessage } from '../api'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '../../../components/ui'
+import { cn } from '../../../lib/utils'
+import { useAuthStore } from '../../../stores/auth'
+import { useUiStore } from '../../../stores/ui'
+import { useDeleteMessage, useEditMessage, useMessages } from '../api'
 import { useTopicStream } from '../hooks/useTopicStream'
 import type { Message } from '../types'
+import { LoadMore } from './LoadMore'
 
-const MENTION_SPLIT_REGEX = /(@[a-zA-Z0-9_.-]{2,32})/g;
+const MENTION_SPLIT_REGEX = /((?<![\w@])@[a-zA-Z0-9_.-]{2,32})/g
 
-export function MessageContent({ content, deleted }: { content: string; deleted: boolean }) {
-  if (deleted) {
-    return <p className="italic text-muted-foreground">This message was deleted</p>;
-  }
-
-  const parts = content.split(MENTION_SPLIT_REGEX);
+function MessageContent({ message, mine }: { message: Message; mine: boolean }) {
+  if (message.deleted) return <p className="text-[13.5px] italic opacity-70">{message.content}</p>
   return (
-    <p className="whitespace-pre-wrap break-words">
-      {parts.map((part, idx) =>
-        part.startsWith('@') ? (
-          <span key={idx} className="rounded bg-blue-100 px-1 font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
+    <p className="whitespace-pre-wrap break-words text-[13.5px]">
+      {message.content.split(MENTION_SPLIT_REGEX).map((part, index) =>
+        // Odd parts are the matches.
+        index % 2 ? (
+          <span
+            key={index}
+            className={cn('rounded px-1 font-medium', mine ? 'bg-white/20' : 'bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300')}
+          >
             {part}
           </span>
         ) : (
           part
-        )
+        ),
       )}
     </p>
-  );
+  )
 }
 
-interface MessageListProps {
-  topicId: string;
-  isLocked: boolean;
-  currentUserId: string;
-}
-
-export function MessageList({ topicId, isLocked, currentUserId }: MessageListProps) {
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useMessages(topicId);
-  const sendMessage = useSendMessage();
-  const [newContent, setNewContent] = useState('');
-
-  useTopicStream(topicId);
-
-  const messages = data?.pages.flat() ?? [];
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
-    }
-  }, [messages]);
-
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newContent.trim()) return;
-    await sendMessage.mutateAsync({ topicId, content: newContent.trim() });
-    setNewContent('');
-  };
-
+function EditForm({ message, onDone }: { message: Message; onDone: () => void }) {
+  const [content, setContent] = useState(message.content)
+  const editMessage = useEditMessage()
+  const save = () => {
+    const text = content.trim()
+    if (!text || editMessage.isPending) return
+    if (text === message.content) return onDone()
+    editMessage.mutate({ id: message.id, content: text }, { onSuccess: onDone })
+  }
   return (
-    <div className="flex flex-col h-full border-l border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
-      <div className="flex-1 overflow-y-auto p-4 space-y-4" ref={scrollContainerRef}>
-        {messages.length === 0 && (
-          <div className="text-center text-slate-400 text-sm mt-20">
-            No messages yet. Start the conversation!
-          </div>
-        )}
-        {messages.map((msg: Message) => (
-          <div
-            key={msg.id}
-            className={`flex gap-3 ${
-              msg.senderId === currentUserId ? 'flex-row-reverse' : ''
-            }`}
-          >
-            <div
-              className={`max-w-[80%] px-3 py-2 rounded-lg rounded-tr-lg rounded-tl-lg ${
-                msg.senderId === currentUserId
-                  ? 'bg-brand-600 text-white'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-              }`}
-            >
-              <MessageContent content={msg.content} deleted={msg.deleted} />
-              <div className="flex items-center gap-1 mt-1">
-                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
-                  {msg.senderUsername}
-                </span>
-                <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                  {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </span>
-                {msg.edited && <span className="text-[10px] text-slate-400 dark:text-slate-500">(edited)</span>}
-              </div>
-            </div>
-          </div>
-        ))}
-        {hasNextPage && (
-          <button
-            onClick={() => fetchNextPage()}
-            disabled={isFetchingNextPage}
-            className="mx-auto px-4 py-2 text-sm font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-900/30 rounded-lg"
-          >
-            {isFetchingNextPage ? 'Loading older…' : 'Load older messages'}
-          </button>
-        )}
+    <form
+      className="w-full max-w-[85%]"
+      onSubmit={(event) => {
+        event.preventDefault()
+        save()
+      }}
+    >
+      <textarea
+        autoFocus
+        rows={2}
+        maxLength={2000}
+        aria-label="Edit message"
+        value={content}
+        onChange={(event) => setContent(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onDone()
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            save()
+          }
+        }}
+        className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[13.5px] text-slate-900 focus:border-brand-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+      />
+      {editMessage.error ? (
+        <p className="text-[12.5px] font-medium text-rose-600 dark:text-rose-400">{editMessage.error.message}</p>
+      ) : null}
+      <div className="mt-1 flex justify-end gap-2">
+        <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" loading={editMessage.isPending} disabled={!content.trim()}>
+          Save
+        </Button>
       </div>
+    </form>
+  )
+}
 
-      {isLocked ? (
-        <div className="p-4 bg-amber-50 border-t border-amber-200 dark:bg-amber-900/20 dark:border-amber-500/40">
-          <p className="text-xs font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-            <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-4m3 4v-4" />
-            </svg>
-            This topic is locked by an admin. No new messages can be sent.
-          </p>
-        </div>
-      ) : (
-        <form onSubmit={handleSend} className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50">
-          <div className="relative">
-            <textarea
-              className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-brand-500 focus:border-transparent dark:border-slate-700 dark:bg-slate-800 dark:text-white transition-colors resize-none"
-              rows={2}
-              placeholder="Type a message…"
-              value={newContent}
-              onChange={(e) => setNewContent(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend(e);
-                }
-              }}
-            />
-            <button
-              type="submit"
-              className="absolute right-3 top-1/2 -translate-y-1/2 bg-brand-600 text-white px-3 py-1.5 rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors"
-              disabled={!newContent.trim()}
-            >
-              Send
-            </button>
+export function MessageList({
+  topicId,
+  isLocked,
+  onReply,
+}: {
+  topicId: string
+  isLocked: boolean
+  onReply: (message: Message) => void
+}) {
+  const user = useAuthStore((state) => state.user)
+  const canModerate = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
+  const notify = useUiStore((state) => state.notify)
+  const query = useMessages(topicId)
+  const { data, isLoading, error } = query
+  const deleteMessage = useDeleteMessage()
+  const [editingId, setEditingId] = useState<string | null>(null)
+  useTopicStream(topicId)
+
+  // Pages arrive newest first; show the oldest at the top. Offset paging can
+  // repeat a message when new ones arrive, so keep one of each.
+  const messages = useMemo(() => {
+    const unique = new Map((data?.pages.flat() ?? []).map((message) => [message.id, message]))
+    return [...unique.values()].reverse()
+  }, [data])
+  const byId = useMemo(() => new Map(messages.map((message) => [message.id, message])), [messages])
+
+  // Follow new messages, but stay put while older ones load.
+  const endRef = useRef<HTMLDivElement>(null)
+  const newestId = messages.at(-1)?.id
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [newestId])
+
+  const remove = (message: Message) => {
+    if (!window.confirm('Delete this message? This cannot be undone.')) return
+    deleteMessage.mutate(message.id, { onError: (err) => notify(err.message, 'error') })
+  }
+
+  const action = 'font-medium hover:underline'
+  return (
+    <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
+      <LoadMore query={query} label="Load older messages" />
+      {messages.length === 0 ? (
+        <p className="py-16 text-center text-[13px] text-slate-500 dark:text-slate-400">
+          {isLoading ? 'Loading messages…' : (error?.message ?? 'No messages yet. Say hello.')}
+        </p>
+      ) : null}
+      {messages.map((message) => {
+        const mine = message.senderId === user?.id
+        const parent = message.replyToMessageId ? byId.get(message.replyToMessageId) : undefined
+        const editing = editingId === message.id && !message.deleted && !isLocked
+        return (
+          <div key={message.id} className={cn('flex flex-col', mine ? 'items-end' : 'items-start')}>
+            {editing ? (
+              <EditForm message={message} onDone={() => setEditingId(null)} />
+            ) : (
+              <div
+                className={cn(
+                  'max-w-[85%] rounded-2xl px-3.5 py-2',
+                  mine ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white',
+                )}
+              >
+                {message.replyToMessageId && !message.deleted ? (
+                  <p className="mb-1 truncate border-l-2 border-current pl-2 text-[12px] opacity-70">
+                    {parent ? `${parent.senderUsername}: ${parent.content}` : 'Reply to an earlier message'}
+                  </p>
+                ) : null}
+                <MessageContent message={message} mine={mine} />
+              </div>
+            )}
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span>
+                {mine ? 'You' : message.senderUsername} ·{' '}
+                {new Date(message.createdAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                {message.editedAt && !message.deleted ? ' · edited' : ''}
+              </span>
+              {message.deleted || editing ? null : (
+                <>
+                  {isLocked ? null : (
+                    <button type="button" onClick={() => onReply(message)} className={action}>
+                      Reply
+                    </button>
+                  )}
+                  {mine && !isLocked ? (
+                    <button type="button" onClick={() => setEditingId(message.id)} className={action}>
+                      Edit
+                    </button>
+                  ) : null}
+                  {mine || canModerate ? (
+                    <button type="button" onClick={() => remove(message)} className={action}>
+                      Delete
+                    </button>
+                  ) : null}
+                </>
+              )}
+            </p>
           </div>
-        </form>
-      )}
+        )
+      })}
+      <div ref={endRef} />
     </div>
-  );
+  )
 }

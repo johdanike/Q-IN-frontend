@@ -19,6 +19,7 @@ export const API_ENDPOINTS = {
     updatePassword: '/api/v1/users/update-password',
   },
   users: {
+    me: '/api/v1/users/me',
     profilePicture: (userId: string) => `/api/v1/users/${userId}/profile-picture`,
   },
   queues: {
@@ -32,6 +33,7 @@ export const API_ENDPOINTS = {
     close: (queueId: string) => `/api/queue/${queueId}/close`,
     updateCapacity: (queueId: string, capacity: number) => `/api/queue/${queueId}/capacity/${capacity}`,
     updateServiceTime: (queueId: string) => `/api/queue/${queueId}/service-time`,
+    updateHours: (queueId: string) => `/api/queue/${queueId}/hours`,
     delete: (queueId: string) => `/api/queue/${queueId}/delete`,
     totpCode: (queueId: string) => `/api/queue/${queueId}/totp-code`,
     totpConfig: '/api/queue/totp/config',
@@ -53,6 +55,7 @@ export const API_ENDPOINTS = {
     create: '/api/v1/admin',
     enable: (id: string) => `/api/v1/admin/${id}/enable`,
     disable: (id: string) => `/api/v1/admin/${id}/disable`,
+    update: (id: string) => `/api/v1/admin/${id}`,
     delete: (id: string) => `/api/v1/admin/${id}`,
     adminList: '/api/v1/admin/cohorts',
     adminUsers: (id: string) => `/api/v1/admin/cohorts/${id}/users`,
@@ -61,6 +64,7 @@ export const API_ENDPOINTS = {
     login: '/api/v1/admin/login',
     activateUser: (id: string) => `/api/v1/admin/users/${id}/activate`,
     suspendUser: (id: string) => `/api/v1/admin/users/${id}/suspend`,
+    deleteMember: (id: string) => `/api/v1/admin/users/${id}`,
   },
   superAdmin: {
     login: '/api/v1/super-admin/login',

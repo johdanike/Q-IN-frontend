@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom'
-import { useEffect, useState } from 'react'
 import { Logo } from '../components/Logo'
-import { Avatar, Badge, Button, Card } from '../components/ui'
+import { InstallButton } from '../components/InstallApp'
+import { LiveTotals } from '../components/LiveTotals'
+import { Badge, Button, Card } from '../components/ui'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import {
@@ -33,7 +34,7 @@ const FEATURES = [
   {
     icon: IconShield,
     title: 'Admin controls',
-    text: 'Call the next person, skip no-shows, open or close a queue, and invite fellow admins in a couple of clicks.',
+    text: 'Call the next person, skip no-shows, open or close a queue, and adjust its size and service time.',
   },
   {
     icon: IconBell,
@@ -54,24 +55,17 @@ const FEATURES = [
 
 const STEPS = [
   {
-    title: 'Create your workspace',
-    text: 'Sign up as a member to explore every role.',
+    title: 'Create your account',
+    text: 'Pick your cohort, then confirm your email with the code we send.',
   },
   {
     title: 'Join a queue',
-    text: 'Pick an open queue in your cohort and get a position and wait estimate right away.',
+    text: 'Enter the queue code or scan its QR to get a position and wait estimate right away.',
   },
   {
     title: 'Get called forward',
     text: 'Admins serve the line while your position updates automatically — no hovering required.',
   },
-]
-
-const PREVIEW_ROWS = [
-  { name: 'Chinedu Eze', position: 'Now serving' },
-  { name: 'Amara Nwosu', position: '#2' },
-  { name: 'Adaeze Nwankwo', position: '#3' },
-  { name: 'Femi Adeyemi', position: '#4' },
 ]
 
 export function LandingPage() {
@@ -185,84 +179,24 @@ export function LandingPage() {
                     </Link>
                   </>
                 )}
-                <DownloadButton />
+                <InstallButton size="lg" variant="outline" />
               </div>
 
               <p className="mt-4 flex items-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400">
                 <IconCheckCircle className="h-4 w-4 text-emerald-500" />
-                Join any open queue with one tap.
+                Join an open queue with its code or QR.
               </p>
 
-              <dl className="mt-10 grid max-w-md grid-cols-3 gap-4 border-t border-slate-200 pt-6 dark:border-slate-800">
-                {[
-                  { value: '3 roles', label: 'Member, admin, super admin' },
-                  { value: '1 tap', label: 'To join any open queue' },
-                  { value: '0 setup', label: 'Ready to use in your browser' },
-                ].map((stat) => (
-                  <div key={stat.value}>
-                    <dt className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-                      {stat.value}
-                    </dt>
-                    <dd className="mt-0.5 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">
-                      {stat.label}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
             </div>
 
-            {/* Preview card */}
+            {/* Today's totals */}
             <div className="relative animate-fade-up lg:justify-self-end">
               <div
                 className="absolute -inset-6 rounded-[32px] bg-linear-to-br from-brand-500/15 via-violet-500/10 to-transparent blur-2xl"
                 aria-hidden="true"
               />
               <Card className="relative w-full max-w-md p-5 shadow-xl shadow-slate-900/[0.06] dark:shadow-black/40">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-display text-[15px] font-semibold text-slate-900 dark:text-white">
-                      Lab Equipment Checkout
-                    </p>
-                    <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                      Frontend Engineering · Cohort 12
-                    </p>
-                  </div>
-                  <Badge tone="success">Open</Badge>
-                </div>
-
-                <div className="mt-4 space-y-2">
-                  {PREVIEW_ROWS.map((row) => (
-                    <div
-                      key={row.name}
-                      className="flex items-center gap-3 rounded-xl bg-slate-50 px-3 py-2.5 ring-1 ring-slate-100 dark:bg-slate-800/60 dark:ring-slate-800"
-                    >
-                      <Avatar name={row.name} size="sm" />
-                      <span className="flex-1 text-[13px] font-medium text-slate-800 dark:text-slate-200">
-                        {row.name}
-                      </span>
-                      <span className="text-[11.5px] font-semibold text-brand-600 dark:text-brand-400">
-                        {row.position}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-slate-100 p-3 text-center dark:border-slate-800">
-                  {[
-                    { label: 'In line', value: '9' },
-                    { label: 'Capacity', value: '40' },
-                    { label: 'Avg wait', value: '6m' },
-                  ].map((metric) => (
-                    <div key={metric.label}>
-                      <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                        {metric.label}
-                      </p>
-                      <p className="mt-0.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
-                        {metric.value}
-                      </p>
-                    </div>
-                  ))}
-                </div>
+                <LiveTotals />
               </Card>
             </div>
           </div>
@@ -356,18 +290,15 @@ export function LandingPage() {
               {[
                 {
                   title: 'Member',
-                  email: 'member@qin.app',
-                  points: ['Join any open queue', 'Track position and wait', 'Get notified near the front'],
+                  points: ['Join an open queue with its code', 'Track position and wait', 'Get notified near the front'],
                 },
                 {
                   title: 'Admin',
-                  email: 'admin@qin.app',
-                  points: ['Everything members can do', 'Call, skip and close queues', 'Invite and manage admins'],
+                  points: ['Everything members can do', 'Call, skip and close queues', 'Manage cohorts and members'],
                 },
                 {
                   title: 'Super admin',
-                  email: 'super@qin.app',
-                  points: ['Platform-wide analytics', 'System health at a glance', 'Full access to every tool'],
+                  points: ['Platform-wide totals', 'Add and remove admins', 'Webhooks and code settings'],
                 },
               ].map((role, index) => (
                 <Card key={role.title} className="p-5">
@@ -387,9 +318,6 @@ export function LandingPage() {
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-4 border-t border-slate-100 pt-3 font-mono text-[11.5px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
-                    {role.email}
-                  </p>
                 </Card>
               ))}
             </div>
@@ -414,7 +342,7 @@ export function LandingPage() {
                   Ready to stop standing in line?
                 </h2>
                 <p className="mx-auto mt-3 max-w-xl text-[15px] leading-relaxed text-brand-100/85">
-                  Create an account and see every role in action.
+                  Create an account and join your first queue.
                 </p>
                 <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
                   {user ? (
@@ -456,7 +384,7 @@ export function LandingPage() {
       <footer className="border-t border-slate-100 py-8 dark:border-slate-800">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6 lg:px-8">
           <Logo />
-          <p className="text-[12px] text-slate-400 dark:text-slate-500">
+          <p className="text-[12px] text-slate-500 dark:text-slate-400">
             © {new Date().getFullYear()} Q-In · Queueni. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-4 text-[12.5px] font-medium">
@@ -473,62 +401,5 @@ export function LandingPage() {
         </div>
       </footer>
     </div>
-  )
-}
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
-}
-
-function DownloadButton() {
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
-  const [showInstall, setShowInstall] = useState(false)
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      event.preventDefault()
-      setInstallPrompt(event as BeforeInstallPromptEvent)
-      setShowInstall(true)
-    }
-    window.addEventListener('beforeinstallprompt', handler)
-    return () => window.removeEventListener('beforeinstallprompt', handler)
-  }, [])
-
-  const handleInstall = async () => {
-    if (!installPrompt) return
-    await installPrompt.prompt()
-    const { outcome } = await installPrompt.userChoice
-    setShowInstall(outcome === 'accepted')
-    setInstallPrompt(null)
-  }
-
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
-
-  return (
-    <>
-      {showInstall && !isIOS ? (
-        <button
-          type="button"
-          onClick={handleInstall}
-          className="fixed bottom-6 right-6 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/30 hover:bg-brand-700 transition-all animate-bounce"
-          aria-label="Install Q-In app"
-        >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" x2="12" y1="15" y2="3" />
-          </svg>
-          <span className="absolute -top-4 right-1/2 -translate-x-1/2 px-2 py-1 rounded bg-slate-900 text-xs text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity group">
-            Install app
-          </span>
-        </button>
-      ) : null}
-      {isIOS && !window.matchMedia('(display-mode: standalone)').matches ? (
-        <p className="mt-4 text-[11px] text-slate-500 dark:text-slate-400 text-center">
-          Tap <span className="font-semibold">Share</span> → <span className="font-semibold">Add to Home Screen</span> to install Q-In.
-        </p>
-      ) : null}
-    </>
   )
 }

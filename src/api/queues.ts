@@ -89,6 +89,11 @@ export const queuesApi = {
     })
   },
 
+  /** Times are "HH:mm" in Lagos time; null removes that limit. Returns the queue as it is now. */
+  async updateHours(queueId: string, opensAt: string | null, closesAt: string | null): Promise<unknown> {
+    return api.put<unknown>(API_ENDPOINTS.queues.updateHours(queueId), { opensAt, closesAt })
+  },
+
   async deleteQueue(queueId: string): Promise<void> {
     return api.delete<void>(API_ENDPOINTS.queues.delete(queueId))
   },

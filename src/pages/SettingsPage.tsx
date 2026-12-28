@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { InstallCard } from '../components/InstallApp'
 import { PageHeader } from '../components/PageHeader'
 import {
   Avatar,
@@ -13,8 +14,9 @@ import {
 } from '../components/ui'
 import { IconCamera, IconLogout, IconMoon, IconSun } from '../components/icons'
 import { cn, roleLabel } from '../lib/utils'
-import { loadJSON, saveJSON } from '../lib/persist'
 import { useAuthStore } from '../stores/auth'
+import { useNotificationStore } from '../stores/notifications'
+import { usersApi } from '../api'
 import { useUiStore } from '../stores/ui'
 import { terminateSession } from '../session/sessionTermination'
 import { uploadProfilePicture, setCachedProfilePictureUrl } from '../lib/api'
@@ -29,16 +31,35 @@ export function SettingsPage() {
   const navigate = useNavigate()
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const [name, setName] = useState(user?.name ?? '')
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
+  const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [prefs, setPrefs] = useState(() =>
-    loadJSON('qin:prefs', { queue: true, summary: true, admin: false }),
-  )
+  const prefs = useNotificationStore((state) => state.prefs)
+  const setPref = useNotificationStore((state) => state.setPref)
+  const name = user?.name ?? ''
 
-  const setPref = (key: 'queue' | 'summary' | 'admin', value: boolean) => {
-    const next = { ...prefs, [key]: value }
-    setPrefs(next)
-    saveJSON('qin:prefs', next)
+  // The stored profile only has the full name, so ask for the two parts.
+  useEffect(() => {
+    usersApi
+      .me()
+      .then((me) => {
+        setFirstName(me.firstName ?? '')
+        setLastName(me.lastName ?? '')
+      })
+      .catch(() => {})
+  }, [])
+
+  const saveNames = async () => {
+    setSaving(true)
+    try {
+      await updateProfile({ firstName: firstName.trim(), lastName: lastName.trim() })
+      notify('Profile saved')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not save your profile.', 'error')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const onPickPhoto = async (file: File | undefined) => {
@@ -56,13 +77,7 @@ export function SettingsPage() {
     setProfilePicture(preview)
     setUploading(true)
     try {
-      const reader = new FileReader()
-      const dataUrl: string = await new Promise((resolve, reject) => {
-        reader.onload = () => resolve(reader.result as string)
-        reader.onerror = () => reject(new Error('read failed'))
-        reader.readAsDataURL(file)
-      })
-      const url = await uploadProfilePicture(user.id, dataUrl)
+      const url = await uploadProfilePicture(user.id, file)
       if (url) {
         setCachedProfilePictureUrl(user.id, url)
         setProfilePicture(url)
@@ -90,7 +105,7 @@ export function SettingsPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card>
-            <CardHeader title="Profile" description="This is how you appear to your cohorts." />
+            <CardHeader title="Profile" description="This is how other people in a queue see you." />
             <CardBody className="space-y-4">
               <div className="flex items-center gap-4">
                 <div className="relative">
@@ -129,10 +144,16 @@ export function SettingsPage() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input
-                  label="Full name"
-                  name="settings-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  label="First name"
+                  name="settings-first-name"
+                  value={firstName}
+                  onChange={(event) => setFirstName(event.target.value)}
+                />
+                <Input
+                  label="Last name"
+                  name="settings-last-name"
+                  value={lastName}
+                  onChange={(event) => setLastName(event.target.value)}
                 />
                 <Input
                   label="Email address"
@@ -145,17 +166,17 @@ export function SettingsPage() {
 
               <div className="flex justify-end">
                 <Button
-                  onClick={() => {
-                    updateProfile({ name: name.trim() })
-                    notify('Profile saved')
-                  }}
-                  disabled={name.trim().length < 2}
+                  onClick={() => void saveNames()}
+                  loading={saving}
+                  disabled={firstName.trim().length < 2 || lastName.trim().length < 2}
                 >
                   Save changes
                 </Button>
               </div>
             </CardBody>
           </Card>
+
+          <ChangePinCard />
 
           <Card>
             <CardHeader title="Notifications" description="Choose what shows up in your inbox." />
@@ -167,14 +188,8 @@ export function SettingsPage() {
                 onChange={(next) => setPref('queue', next)}
               />
               <PreferenceRow
-                title="Weekly summary"
-                description="A digest of how your cohorts performed."
-                checked={prefs.summary}
-                onChange={(next) => setPref('summary', next)}
-              />
-              <PreferenceRow
                 title="Admin alerts"
-                description="Queue closures, suspensions and platform changes."
+                description="Account, cohort and admin changes."
                 checked={prefs.admin}
                 onChange={(next) => setPref('admin', next)}
               />
@@ -212,6 +227,8 @@ export function SettingsPage() {
             </CardBody>
           </Card>
 
+          <InstallCard />
+
           <Card>
             <CardHeader title="Account" />
             <CardBody className="space-y-2 pt-4">
@@ -228,15 +245,72 @@ export function SettingsPage() {
             </CardBody>
           </Card>
 
-          <Card className="bg-slate-900 p-5 text-white dark:bg-slate-900">
-            <p className="font-display text-[14px] font-semibold">Workspace</p>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-white/70">
-              Connected to backend via <code className="rounded bg-white/10 px-1 py-0.5 font-mono text-[11px]">VITE_API_URL</code>.
-            </p>
-          </Card>
         </div>
       </div>
     </div>
+  )
+}
+
+function ChangePinCard() {
+  const updatePassword = useAuthStore((state) => state.updatePassword)
+  const clearError = useAuthStore((state) => state.clearError)
+  const notify = useUiStore((state) => state.notify)
+  const [pins, setPins] = useState({ current: '', next: '', confirm: '' })
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (saving) return
+    if (!/^\d{4}$/.test(pins.next)) return setError('Your new PIN must be exactly 4 digits.')
+    if (pins.next !== pins.confirm) return setError('The new PINs do not match.')
+    setError(null)
+    setSaving(true)
+    try {
+      await updatePassword(pins.current, pins.next)
+      setPins({ current: '', next: '', confirm: '' })
+      notify('PIN changed')
+    } catch (err) {
+      clearError()
+      setError(err instanceof Error ? err.message : 'Could not change your PIN.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const field = (key: keyof typeof pins, label: string, autoComplete: string) => (
+    <Input
+      label={label}
+      name={`pin-${key}`}
+      type="password"
+      inputMode="numeric"
+      maxLength={4}
+      autoComplete={autoComplete}
+      value={pins[key]}
+      onChange={(event) => setPins({ ...pins, [key]: event.target.value })}
+      required
+    />
+  )
+
+  return (
+    <Card>
+      <CardHeader title="Change PIN" description="You use this 4-digit PIN to sign in." />
+      <CardBody className="pt-4">
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            {field('current', 'Current PIN', 'current-password')}
+            {field('next', 'New PIN', 'new-password')}
+            {field('confirm', 'Repeat new PIN', 'new-password')}
+          </div>
+          {error ? <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{error}</p> : null}
+          <div className="flex justify-end">
+            <Button type="submit" loading={saving}>
+              Change PIN
+            </Button>
+          </div>
+        </form>
+      </CardBody>
+    </Card>
   )
 }
 

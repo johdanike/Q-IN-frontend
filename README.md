@@ -2,81 +2,54 @@
 
 A queue-management workspace for cohorts. Three roles — **Member (`NATIVE`)**, **Admin**, and **Super admin** — with live queue positions, wait estimates, admin tooling and platform analytics.
 
-Built with **Vite + React 19 + TypeScript + Tailwind CSS v4**. Runs entirely in the browser with seeded demo data, so no backend is required to try it.
+Built with **Vite + React 19 + TypeScript + Tailwind CSS v4**. It needs the Queueni backend (Spring Boot).
 
 ## Run it
 
+1. Start the backend first; see the README in the Queueni repository. It listens on port 1989.
+2. Then, in this folder:
+
 ```bash
-cd frontend
 npm install
 npm run dev
 ```
 
-Open **http://localhost:5173**.
-
-Other scripts:
+Open **http://localhost:5173**. The dev server forwards `/api` and `/ws` to the backend, so no settings are needed. To use another backend, copy `.env.example` to `.env.local`.
 
 | Script | What it does |
 | --- | --- |
-| `npm run dev` | Start the dev server on port 5173 |
-| `npm run build` | Type-check-free production build into `dist/` |
-| `npm run preview` | Preview the production build on port 4173 |
-| `npm run typecheck` | Run `tsc -b` with zero errors |
+| `npm run dev` | Dev server on port 5173 |
+| `npm run build` | Production build into `dist/` |
+| `npm run typecheck` | Type-check with `tsc -b` |
+| `npm test` | Unit tests |
 
-Requires Node **18 or newer**.
+With the backend's `local` profile, verification codes and reset links appear in the backend's console instead of being emailed.
 
-## Demo accounts
+## Keeping secrets out of GitHub
 
-Sign in with any valid email and a password of 6+ characters, or use the one-click demo buttons on the login screen:
+`npm install` turns on a check that stops a push containing a password, key or token. GitHub runs the same check on every push. Keep real values in `.env.local` or in Vercel's settings.
 
-| Role | Email | Lands on |
-| --- | --- | --- |
-| Member | `member@qin.app` | Dashboard, queues, cohorts |
-| Admin | `admin@qin.app` | Everything above + admin console |
-| Super admin | `super@qin.app` | Everything above + platform overview |
-
-Email verification accepts any 6-digit code (e.g. `123456`). Any new registration starts as a Member and is sent through verification.
+Everything starting with `VITE_` ends up in the public site, so never put a secret there.
 
 ## What's inside
 
-- **Auth** — login, register, email verification, password reset (all demo-simulated).
-- **Dashboard** — active ticket with live position and estimated wait, cohort shortcuts, recent activity.
-- **Queues** — searchable/filterable list, join and leave, queue detail with live line and "next up".
-- **Admin console** — queue open/close controls, admin invite/suspend/remove, webhook management with test delivery.
-- **Platform (super admin)** — cross-cohort analytics, system health, role distribution, demo-data reset.
-- **Settings** — profile, notification preferences, light/dark theme.
-- **Persistence** — state is saved to `localStorage` (`qin:*` keys), so refreshes keep your data. Reset from Settings or the super-admin danger zone.
-
-Roles are enforced by route guards in `src/App.tsx`; Members are redirected away from `/app/admin` and `/app/super-admin`.
+- **Members**: register, verify email, join by code or QR, live position and wait, check in, service countdown, swap places, history, chat with mentions.
+- **Admins** (`/admin/login`): create, open and close queues, show the entry QR, call, serve and skip people, manage cohorts and their members.
+- **Super admins**: everything above, plus admins, webhooks and the platform overview.
 
 ## Project structure
 
 ```
 src/
-  App.tsx                 routes + role guards
-  main.tsx                entry point
-  index.css               Tailwind v4 theme, dark variant, motion
-  components/
-    ui.tsx                Button, Card, Badge, Input, Modal, Toggle, Toaster…
-    icons.tsx             inline SVG icon set
-    layout/               AppShell, Sidebar, Topbar, NotificationBell
-    QueueCard.tsx, Logo.tsx, PageHeader.tsx
-  lib/                    types, utils, localStorage helpers
-  pages/                  auth/*, Dashboard, Queues, QueueDetail, Cohorts,
-                          Admin, SuperAdmin, Settings, NotFound
-  stores/                 zustand stores: auth, queue, notifications, ui
+  App.tsx        routes and role guards
+  api/, lib/     backend calls, types, helpers
+  realtime/      the single live connection (STOMP over SockJS)
+  hooks/         live channels, queue sync, service timer
+  stores/        zustand stores: auth, queue, notifications, ui
+  features/      chat and queue swaps
+  components/    shared UI, layout, queue and admin parts
+  pages/         one file per screen
 ```
-
-## Connecting a backend later
-
-The app is backend-ready but currently client-only. When the API and WebSocket services exist, set these in `.env.local` (see `.env.example`):
-
-```bash
-VITE_API_URL=https://api.example.com
-VITE_WS_URL=wss://api.example.com/ws
-```
-
-Copy `.env.example` to `.env.local` and adjust. The values are exposed to the browser by Vite and can be read with `import.meta.env.VITE_API_URL`.
 
 ## Deploying to Vercel
 
@@ -87,13 +60,12 @@ The repo includes a `vercel.json` configured for Vite:
 - output directory: `dist`
 - SPA rewrite: every path falls back to `index.html` so client-side routing works
 
-**Via the dashboard:** import the repo, set the root directory to `frontend` (if the app lives in a monorepo), and deploy — the settings above are picked up automatically.
+**Via the dashboard:** import the repo, and deploy — the settings above are picked up automatically.
 
 **Via CLI:**
 
 ```bash
-cd frontend
 npx vercel --prod
 ```
 
-Add `VITE_API_URL` and `VITE_WS_URL` under Project → Settings → Environment Variables when the backend is available, then redeploy.
+`vercel.json` forwards `/api` and `/ws` to `https://queueni.onrender.com`; change it there if the backend moves. Vercel cannot forward WebSockets, so live updates use slower HTTP polling. For full speed set `VITE_WS_URL` (for example `https://queueni.onrender.com/ws`) under Project → Settings → Environment Variables and redeploy.

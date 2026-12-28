@@ -98,11 +98,11 @@ export function RegisterPage() {
       await register({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        userName: email.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '') || null,
+        userName: null,
         pin,
         email: email.trim().toLowerCase(),
         phoneNumber: phoneNumber.trim() || null,
-        whatsAppNumber: (sameAsPhone ? phoneNumber.trim() : whatsappNumber.trim()) || null,
+        whatsappNumber: (sameAsPhone ? phoneNumber.trim() : whatsappNumber.trim()) || null,
         gender: (gender || 'MALE') as Gender,
         cohortId,
       })

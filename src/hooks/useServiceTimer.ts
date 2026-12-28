@@ -1,99 +1,49 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { queueWebSocket, type ServiceTimerEvent, type ServiceTimerStatus } from '../realtime/queueWebSocket'
+import { useCallback, useEffect, useState } from 'react'
+import { fetchServiceTimerStatus } from '../lib/api'
+import type { ServiceTimerStatus } from '../realtime/queueWebSocket'
+import { useQueueStore } from '../stores/queue'
+import { useChannel } from './useRealtime'
 
-export interface UseServiceTimerReturn {
-  status: ServiceTimerEvent | null
-  remainingSeconds: number
-  isTimerRunning: boolean
-  hasServiceTimer: boolean
-  checkOut: (queueId: string) => Promise<void>
-}
+/** Live service countdown of a user, driven by the server's expiry time. */
+export function useServiceTimer(userId: string | null) {
+  const [status, setStatus] = useState<ServiceTimerStatus | null>(null)
+  const [endsAt, setEndsAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  // Reload when the ticket changes: check-in, check-out or a new position.
+  const ticketKey = useQueueStore((state) =>
+    state.activeTicket ? `${state.activeTicket.queueId}:${state.activeTicket.position}:${state.activeTicket.checkedIn}` : '',
+  )
 
-export function useServiceTimer(userId: string | null, initialStatus?: ServiceTimerStatus | null): UseServiceTimerReturn {
-  const initialEvent = initialStatus ? ({
-    event: 'SERVICE_COUNTDOWN_START' as const,
-    queueId: '',
-    totalSeconds: initialStatus.remainingSeconds,
-    timestamp: Date.now(),
-    ...initialStatus,
-  }) : null
-
-  const [status, setStatus] = useState<ServiceTimerEvent | null>(initialEvent)
-  const [remainingSeconds, setRemainingSeconds] = useState(initialStatus?.remainingSeconds ?? 0)
-  const [isTimerRunning, setIsTimerRunning] = useState(initialStatus?.isTimerRunning ?? false)
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  // Don't connect if userId is empty or invalid
-  const validUserId = userId && userId.length > 0 ? userId : null
-
-  const startLocalCountdown = useCallback((totalSeconds: number) => {
-    stopLocalCountdown()
-    let remaining = totalSeconds
-    intervalRef.current = setInterval(() => {
-      remaining--
-      setRemainingSeconds(remaining)
-      if (remaining <= 0) {
-        stopLocalCountdown()
-        setIsTimerRunning(false)
-      }
-    }, 1000)
-  }, [])
-
-  const stopLocalCountdown = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current)
-      intervalRef.current = null
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!validUserId) return
-
-    const handleEvent = (event: ServiceTimerEvent) => {
-      if (event.event === 'SERVICE_COUNTDOWN_START') {
-        setStatus(event)
-        setRemainingSeconds(event.totalSeconds)
-        setIsTimerRunning(true)
-        startLocalCountdown(event.totalSeconds)
-      } else if (event.event === 'SERVICE_COUNTDOWN_UPDATE') {
-        setRemainingSeconds(event.remainingSeconds)
-        setStatus(prev => prev ? { ...prev, ...event, remainingSeconds: event.remainingSeconds } : null)
-      } else if (event.event === 'USER_LEFT') {
-        stopLocalCountdown()
-        setIsTimerRunning(false)
-        setRemainingSeconds(0)
-        setStatus(null)
-      }
-    }
-
-    queueWebSocket.connect(validUserId, {
-      onServiceTimerEvent: handleEvent,
-    })
-
-    return () => {
-      queueWebSocket.disconnect()
-      stopLocalCountdown()
-    }
-  }, [validUserId, startLocalCountdown, stopLocalCountdown])
-
-  const checkOut = useCallback(async (): Promise<void> => {
-    if (!validUserId) return
+  const reload = useCallback(async () => {
+    if (!userId) return
     try {
-      await fetch(`/api/queue/${validUserId}/exit`, {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-      })
-    } catch (error) {
-      console.error('Check out failed:', error)
+      const next = await fetchServiceTimerStatus(userId)
+      setStatus(next)
+      setNow(Date.now())
+      // Count from "seconds left" so a wrong device clock cannot skew the timer.
+      setEndsAt(next.isTimerRunning ? Date.now() + (next.remainingSeconds ?? 0) * 1000 : null)
+    } catch {
+      // The next event or ticket change retries.
     }
   }, [userId])
 
+  useEffect(() => {
+    void reload()
+  }, [reload, ticketKey])
+
+  useChannel(userId ? '/user/queue/countdown' : null, () => void reload())
+
+  useEffect(() => {
+    if (endsAt === null) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [endsAt])
+
   return {
     status,
-    remainingSeconds,
-    isTimerRunning,
+    remainingSeconds: endsAt === null ? 0 : Math.max(0, Math.round((endsAt - now) / 1000)),
+    isTimerRunning: endsAt !== null && endsAt > now,
     hasServiceTimer: status?.hasServiceTimer ?? false,
-    checkOut,
   }
 }
 

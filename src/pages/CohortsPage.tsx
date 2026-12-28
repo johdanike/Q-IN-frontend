@@ -1,339 +1,180 @@
-import { useMemo, useState, useEffect } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
 import { PageHeader } from '../components/PageHeader'
-import { Avatar, Badge, Button, Card, Input, Modal, Progress, Textarea } from '../components/ui'
-import { IconArrowRight, IconPlus, IconQueue, IconUsers, IconActivity, IconAlert, IconTrash } from '../components/icons'
-import { useAuthStore } from '../stores/auth'
+import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, Textarea } from '../components/ui'
+import { IconPlus, IconUsers } from '../components/icons'
+import { adminApi, cohortsApi, fullName, type UserSummary } from '../api'
+import type { Cohort } from '../lib/types'
+import { formatDate } from '../lib/utils'
 import { useQueueStore } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
-import { cohortsApi } from '../api/cohorts'
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong. Try again.')
 
 export function CohortsPage() {
   const cohorts = useQueueStore((state) => state.cohorts)
-  const queues = useQueueStore((state) => state.queues)
   const addCohort = useQueueStore((state) => state.addCohort)
+  const updateCohort = useQueueStore((state) => state.updateCohort)
   const disableCohort = useQueueStore((state) => state.disableCohort)
   const enableCohort = useQueueStore((state) => state.enableCohort)
   const deleteCohort = useQueueStore((state) => state.deleteCohort)
   const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
-  const user = useAuthStore((state) => state.user)
   const notify = useUiStore((state) => state.notify)
-  const navigate = useNavigate()
+
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<Cohort | null>(null)
+  const [deleting, setDeleting] = useState<Cohort | null>(null)
 
   const [open, setOpen] = useState(false)
+  /** The cohort being edited, or null when the form creates a new one. */
+  const [editing, setEditing] = useState<Cohort | null>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [membersOpen, setMembersOpen] = useState(false)
-  const [selectedCohort, setSelectedCohort] = useState<{ id: string; name: string } | null>(null)
-
-  const canManage = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN'
-
-  const [cohortMemberCounts, setCohortMemberCounts] = useState<Record<string, number>>({})
-  const [loadingCounts, setLoadingCounts] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    const loadMemberCounts = async () => {
-      setLoadingCounts(true)
-      try {
-        const counts = await cohortsApi.getCohortMemberCounts()
-        setCohortMemberCounts(counts)
-      } catch {
-        // Fallback to local counts
-      } finally {
-        setLoadingCounts(false)
-      }
-    }
-    void loadMemberCounts()
-  }, [])
+    void hydrateFromBackend().finally(() => setLoading(false))
+  }, [hydrateFromBackend])
 
-  // Fetch cohorts from backend when admin visits
-  useEffect(() => {
-    if (canManage) {
-      hydrateFromBackend().finally(() => setLoading(false))
-    } else {
-      setLoading(false)
-    }
-  }, [canManage, hydrateFromBackend])
-
-  // Index queues by cohortId once: O(n) instead of O(n*m) per render
-  const queuesByCohort = useMemo(
-    () => queues.reduce<Record<string, typeof queues>>((acc, q) => {
-      const bucket = acc[q.cohortId ?? ''] ?? []
-      acc[q.cohortId ?? ''] = [...bucket, q]
-      return acc
-    }, {} as Record<string, typeof queues>),
-    [queues],
-  )
-
-  // Pre-compute cohort stats once: O(n + m) instead of O(n*m)
-  const cohortsWithCounts = useMemo(
-    () =>
-      cohorts.map((cohort) => {
-        const cohortQueues = queuesByCohort[cohort.id] ?? []
-        const allEntryIds = new Set<string>()
-        let waiting = 0
-        for (const queue of cohortQueues) {
-          for (const entry of queue.entries) {
-            if (!allEntryIds.has(entry.id)) {
-              allEntryIds.add(entry.id)
-            }
-            if (entry.status === 'WAITING') waiting += 1
-          }
-        }
-        return { ...cohort, memberCount: cohortMemberCounts[cohort.id] ?? allEntryIds.size, waiting, cohortQueues }
-      }),
-    [cohorts, queuesByCohort, cohortMemberCounts],
-  )
-
-  const viewMembers = (cohort: { id: string; name: string }) => {
-    setSelectedCohort(cohort)
-    setMembersOpen(true)
-  }
-
-  const setCohortActive = async (id: string, active: boolean) => {
-    // The store re-reads the admin cohort list after a confirmed PATCH, so
-    // disabled cohorts stay visible and the badge reflects the backend.
+  const run = async (cohort: Cohort, action: () => Promise<unknown>, done: string) => {
+    setBusyId(cohort.id)
     try {
-      if (active) {
-        await enableCohort(id)
-      } else {
-        await disableCohort(id)
-      }
-    } catch {
-      notify(`Could not ${active ? 'enable' : 'disable'} cohort`, 'error')
+      await action()
+      notify(done)
+    } catch (err) {
+      notify(messageOf(err), 'error')
+    } finally {
+      setBusyId(null)
     }
   }
 
-  // Pre-compute unique members for the selected cohort: O(m) where m = entries in that cohort's queues
-  const selectedMembers = useMemo(() => {
-    if (!selectedCohort) return []
-    const cohortQueues = queuesByCohort[selectedCohort.id] ?? []
-    const seen = new Set<string>()
-    const members: typeof queues[0]['entries'][number][] = []
-    for (const queue of cohortQueues) {
-      for (const entry of queue.entries) {
-        if (!seen.has(entry.id)) {
-          seen.add(entry.id)
-          members.push(entry)
-        }
-      }
-    }
-    return members
-  }, [selectedCohort, queuesByCohort])
+  const openForm = (cohort: Cohort | null) => {
+    setEditing(cohort)
+    setName(cohort?.name ?? '')
+    setDescription(cohort?.description ?? '')
+    setError(null)
+    setOpen(true)
+  }
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (saving) return
     if (name.trim().length < 3) {
       setError('Cohort name must be at least 3 characters.')
       return
     }
-    await addCohort(name.trim(), description.trim() || 'No description yet.')
-    notify('Cohort created')
-    setOpen(false)
-    setName('')
-    setDescription('')
+    setSaving(true)
     setError(null)
+    try {
+      if (editing) await updateCohort(editing.id, name.trim(), description.trim())
+      else await addCohort(name.trim(), description.trim())
+      notify(editing ? 'Cohort updated' : 'Cohort created')
+      setOpen(false)
+    } catch (err) {
+      setError(messageOf(err))
+    } finally {
+      setSaving(false)
+    }
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <IconActivity className="h-8 w-8 animate-spin text-brand-600" />
-      </div>
-    )
-  }
+  const deletingCount = deleting?.memberCount ?? 0
+  const total = cohorts.reduce((sum, cohort) => sum + (cohort.memberCount ?? 0), 0)
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Cohorts"
-        description="Manage cohorts: activate, disable, or delete cohorts and view their members."
+        description={`Groups people choose when they sign up. ${total} ${total === 1 ? 'member' : 'members'} in ${cohorts.length} ${cohorts.length === 1 ? 'cohort' : 'cohorts'}.`}
         actions={
-          canManage ? (
-            <Button leftIcon={<IconPlus className="h-4 w-4" />} onClick={() => setOpen(true)}>
-              New cohort
-            </Button>
-          ) : undefined
+          <Button leftIcon={<IconPlus className="h-4 w-4" />} onClick={() => openForm(null)}>
+            New cohort
+          </Button>
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {cohortsWithCounts.length ? (
-          cohortsWithCounts.map((cohort) => {
-            const { cohortQueues, waiting } = cohort
-            const openQueues = cohortQueues.filter((queue) => queue.isOpen)
-
-            return (
-              <Card key={cohort.id} className="flex flex-col p-5 transition-shadow hover:shadow-md">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <Avatar name={cohort.name} size="md" />
-                    <div className="min-w-0">
-                      <h3 className="truncate font-display text-[15px] font-semibold text-slate-900 dark:text-white">
-                        {cohort.name}
-                      </h3>
-                      <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
-                        {cohort.memberCount} members
-                      </p>
-                    </div>
-                  </div>
-                  <Badge tone={openQueues.length ? 'success' : 'neutral'} dot>
-                    {openQueues.length ? `${openQueues.length} open` : 'Idle'}
-                  </Badge>
-                </div>
-
-                <p className="mt-3 line-clamp-2 text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  {cohort.description}
-                </p>
-
-                <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-                  <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Queues</p>
-                    <p className="mt-0.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
-                      {cohortQueues.length}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Waiting</p>
-                    <p className="mt-0.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">{waiting}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Members</p>
-                    <p className="mt-0.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
-                      {cohort.memberCount}
+      {cohorts.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<IconUsers className="h-5 w-5" />}
+            title={loading ? 'Loading cohorts…' : 'No cohorts yet'}
+            description={loading ? undefined : 'Create one so people can sign up.'}
+          />
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {cohorts.map((cohort) => (
+            <Card key={cohort.id} className="flex flex-col p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar name={cohort.name} size="md" />
+                  <div className="min-w-0">
+                    <h3 className="truncate font-display text-[15px] font-semibold text-slate-900 dark:text-white">
+                      {cohort.name}
+                    </h3>
+                    <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                      {cohort.memberCount ?? '…'} {cohort.memberCount === 1 ? 'member' : 'members'}
                     </p>
                   </div>
                 </div>
-
-                <div className="mt-4">
-                  <div className="mb-1.5 flex justify-between text-[11px] text-slate-400 dark:text-slate-500">
-                    <span>Queue activity</span>
-                    <span>{waiting} in line</span>
-                  </div>
-                  <Progress value={waiting} max={Math.max(10, cohort.memberCount / 4)} />
-                </div>
-
-<div className="mt-4 flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-                      <IconQueue className="h-3.5 w-3.5" />
-                      {openQueues.length} accepting entries
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Badge
-                        tone={cohort.isActive ? 'brand' : 'danger'}
-                        className="capitalize"
-                      >
-                        {cohort.isActive ? 'Active' : 'Disabled'}
-                      </Badge>
-                      {cohort.isActive && canManage ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void setCohortActive(cohort.id, false)}
-                          title={`Disable ${cohort.name}`}
-                        >
-                          <IconAlert className="h-4 w-4" />
-                        </Button>
-                      ) : !cohort.isActive && canManage ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void setCohortActive(cohort.id, true)}
-                          title={`Enable ${cohort.name}`}
-                        >
-                          <IconActivity className="h-4 w-4" />
-                        </Button>
-                      ) : null}
-                      {canManage ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => void deleteCohort(cohort.id)}
-                          title={`Delete ${cohort.name}`}
-                        >
-                          <IconTrash className="h-4 w-4" />
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <Link
-                        to={`/app/queues?cohort=${cohort.id}`}
-                        className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400"
-                      >
-                        <IconArrowRight className="h-3.5 w-3.5" />
-                        View queues
-                      </Link>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => viewMembers(cohort)}
-                        className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                      >
-                        <IconUsers className="h-3.5 w-3.5" />
-                        View members
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-            )
-          })
-        ) : (
-          <Card className="flex flex-col items-center justify-center py-16 text-center">
-            <IconUsers className="h-12 w-12 text-slate-300" />
-            <h3 className="mt-4 text-lg font-semibold text-slate-900 dark:text-white">No cohorts yet</h3>
-            <p className="mt-1 text-slate-500 dark:text-slate-400">
-              Create your first cohort to organize people and queues.
-            </p>
-            {canManage ? (
-              <Button className="mt-6" leftIcon={<IconPlus className="h-4 w-4" />} onClick={() => setOpen(true)}>
-                Create cohort
-              </Button>
-            ) : null}
-          </Card>
-        )}
-      </div>
-
-      <Card className="flex flex-col items-start justify-between gap-3 p-5 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-            <IconUsers className="h-5 w-5" />
-          </span>
-          <div>
-            <p className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
-              {cohortsWithCounts.reduce((sum, c) => sum + c.memberCount, 0)} people across{' '}
-              {cohortsWithCounts.length} cohorts
-            </p>
-            <p className="text-[12px] text-slate-500 dark:text-slate-400">
-              Create cohorts to organize people and queues.
-            </p>
-          </div>
+                <Badge tone={cohort.isActive ? 'success' : 'neutral'} dot>
+                  {cohort.isActive ? 'Active' : 'Disabled'}
+                </Badge>
+              </div>
+              <p className="mt-3 line-clamp-2 flex-1 text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {cohort.description || 'No description.'}
+              </p>
+              <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <Button size="sm" variant="outline" onClick={() => setViewing(cohort)}>
+                  Members
+                </Button>
+                <Button size="sm" variant="ghost" disabled={busyId === cohort.id} onClick={() => openForm(cohort)}>
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busyId === cohort.id}
+                  onClick={() =>
+                    void run(
+                      cohort,
+                      () => (cohort.isActive ? disableCohort(cohort.id) : enableCohort(cohort.id)),
+                      `${cohort.name} ${cohort.isActive ? 'disabled' : 'enabled'}`,
+                    )
+                  }
+                >
+                  {cohort.isActive ? 'Disable' : 'Enable'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-rose-600 dark:text-rose-400"
+                  disabled={busyId === cohort.id}
+                  onClick={() => setDeleting(cohort)}
+                >
+                  Delete
+                </Button>
+              </div>
+            </Card>
+          ))}
         </div>
-        <Link to="/app/queues">
-          <Button variant="outline" size="sm">
-            Browse all queues
-          </Button>
-        </Link>
-      </Card>
+      )}
 
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Create a cohort"
-        description="Cohorts are groups of people who share queues."
+        title={editing ? 'Edit cohort' : 'Create a cohort'}
+        description={
+          editing ? 'Its members and status stay the same.' : 'People pick a cohort when they sign up.'
+        }
         footer={
           <>
             <Button variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={submit}>Create cohort</Button>
+            <Button onClick={submit} loading={saving}>
+              {editing ? 'Save changes' : 'Create cohort'}
+            </Button>
           </>
         }
       >
@@ -341,14 +182,15 @@ export function CohortsPage() {
           <Input
             label="Cohort name"
             name="cohort-name"
-            placeholder="e.g. Product Design — Cohort 5"
+            maxLength={100}
+            placeholder="e.g. Product Design, Cohort 5"
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
           <Textarea
-            label="Description"
+            label="Description (optional)"
             name="cohort-description"
-            placeholder="What is this cohort working on?"
+            maxLength={255}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
           />
@@ -357,52 +199,189 @@ export function CohortsPage() {
       </Modal>
 
       <Modal
-        open={membersOpen}
-        onClose={() => setMembersOpen(false)}
-        title={`Members — ${selectedCohort?.name}`}
-        description="Everyone who has joined a queue in this cohort."
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title="Delete cohort"
+        description="This cannot be undone. Disable the cohort instead if you only want to stop new sign-ups."
         footer={
-          <Button variant="ghost" onClick={() => setMembersOpen(false)}>
-            Done
-          </Button>
+          <>
+            <Button variant="ghost" onClick={() => setDeleting(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deletingCount > 0}
+              onClick={() => {
+                const cohort = deleting
+                setDeleting(null)
+                if (cohort) void run(cohort, () => deleteCohort(cohort.id), `${cohort.name} deleted`)
+              }}
+            >
+              Delete cohort
+            </Button>
+          </>
         }
       >
-        {selectedCohort ? (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center">
-              <p className="text-[13px] font-medium text-slate-900 dark:text-white">
-                {selectedMembers.length} member
-                {selectedMembers.length !== 1 ? 's' : ''}
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate(`/app/queues?cohort=${selectedCohort.id}`)}
-                className="text-[12px] font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400"
-              >
-                View queues
-              </button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-4 lg:grid-cols-6">
-              {selectedMembers.map((entry) => (
-                <div key={entry.id} className="flex flex-col items-center gap-2">
-                  <Avatar name={entry.name} src={entry.avatar} size="sm" />
-                  <p className="truncate text-[12px] font-medium text-slate-900 dark:text-white">
-                    {entry.name}
-                  </p>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {entry.status === 'WAITING' ? 'Waiting' : entry.status === 'SERVED' ? 'Served' : 'Skipped'}
-                  </span>
-                </div>
-              ))}
-              {selectedMembers.length === 0 && (
-                <div className="col-span-full py-8 text-center text-slate-500 dark:text-slate-400">
-                  No members have joined queues in this cohort yet.
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
+        <p className="text-[13.5px] text-slate-600 dark:text-slate-300">
+          {deletingCount > 0
+            ? `${deleting?.name} has ${deletingCount} ${deletingCount === 1 ? 'member' : 'members'}, so it can't be deleted. Disable it to stop new sign-ups.`
+            : `Delete ${deleting?.name}?`}
+        </p>
       </Modal>
+
+      {viewing ? <MembersModal key={viewing.id} cohort={viewing} onClose={() => setViewing(null)} /> : null}
     </div>
+  )
+}
+
+function MembersModal({ cohort, onClose }: { cohort: Cohort; onClose: () => void }) {
+  const notify = useUiStore((state) => state.notify)
+  const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
+  const [members, setMembers] = useState<UserSummary[] | null>(null)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setMembers(await cohortsApi.getAdminCohortUsers(cohort.id))
+      setError(null)
+    } catch (err) {
+      setError(messageOf(err))
+    }
+  }, [cohort.id])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const run = async (member: UserSummary, action: (id: string) => Promise<void>, done: string) => {
+    setBusyId(member.id)
+    try {
+      await action(member.id)
+      notify(done)
+      await load()
+    } catch (err) {
+      notify(messageOf(err), 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Members of ${cohort.name}`}
+      footer={
+        <Button variant="ghost" onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      {error ? <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{error}</p> : null}
+      {!members?.length ? (
+        <p className="py-8 text-center text-[13px] text-slate-500 dark:text-slate-400">
+          {members ? 'Nobody has joined this cohort yet.' : error ? '' : 'Loading members…'}
+        </p>
+      ) : (
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          {members.map((member) => {
+            const memberName = fullName(member)
+            return (
+              <li key={member.id} className="py-3">
+                <div className="flex items-center gap-3">
+                  <Avatar name={memberName} src={member.profilePictureUrl ?? undefined} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-medium text-slate-900 dark:text-white">{memberName}</p>
+                    <p className="truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+                      {member.email}
+                      {member.createdAt ? ` · joined ${formatDate(member.createdAt)}` : ''}
+                    </p>
+                  </div>
+                  {!member.active ? (
+                    <Badge tone="danger">Suspended</Badge>
+                  ) : !member.verified ? (
+                    <Badge tone="warning">Unverified</Badge>
+                  ) : member.inQueue ? (
+                    <Badge tone="brand">In a queue</Badge>
+                  ) : null}
+                </div>
+                {confirmingId === member.id ? (
+                  <div className="mt-2 pl-11">
+                    <p className="text-[12.5px] text-slate-600 dark:text-slate-300">
+                      Delete {memberName} permanently? They lose their account and their place in any queue. This can’t
+                      be undone.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={busyId === member.id}
+                        onClick={() =>
+                          void run(
+                            member,
+                            async (id) => {
+                              await adminApi.deleteMember(id)
+                              void hydrateFromBackend()
+                            },
+                            `${memberName} deleted`,
+                          )
+                        }
+                      >
+                        Delete permanently
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === member.id}
+                        onClick={() => setConfirmingId(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : member.role === 'NATIVE' ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5 pl-11">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === member.id}
+                      onClick={() =>
+                        void (member.active
+                          ? run(member, adminApi.suspendUser, `${memberName} suspended`)
+                          : run(member, adminApi.activateUser, `${memberName} reactivated`))
+                      }
+                    >
+                      {member.active ? 'Suspend' : 'Reactivate'}
+                    </Button>
+                    {member.hasBoundDevice ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyId === member.id}
+                        onClick={() =>
+                          void run(member, adminApi.resetDevice, `${memberName} can now sign in on another device`)
+                        }
+                      >
+                        Reset device
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId === member.id}
+                      onClick={() => setConfirmingId(member.id)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Modal>
   )
 }

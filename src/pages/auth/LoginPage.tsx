@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button, Input } from '../../components/ui'
 import { IconEye, IconEyeOff, IconLock, IconUser, IconUsers } from '../../components/icons'
 import { useAuthStore } from '../../stores/auth'
@@ -8,6 +8,8 @@ import { AuthLayout } from './AuthLayout'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  // Go back to the page that asked for a sign-in, such as a scanned queue link.
+  const destination = (useLocation().state as { from?: string } | null)?.from ?? '/app/dashboard'
   const login = useAuthStore((state) => state.login)
   const loading = useAuthStore((state) => state.loading)
   const error = useAuthStore((state) => state.error)
@@ -20,17 +22,19 @@ export function LoginPage() {
   const [showPin, setShowPin] = useState(false)
 
   useEffect(() => {
-    if (user?.emailVerified) navigate('/app/dashboard', { replace: true })
-  }, [user, navigate])
+    if (user?.emailVerified) navigate(destination, { replace: true })
+  }, [user, navigate, destination])
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
     clearError()
-    await login(userIdentifier, pin)
-    const state = useAuthStore.getState()
-    if (state.error || !state.user) return
-    notify(`Welcome back, ${state.user.name.split(' ')[0]}`)
-    navigate(state.user.emailVerified ? '/app/dashboard' : '/verify-email')
+    try {
+      await login(userIdentifier, pin)
+    } catch {
+      return // The store holds the message shown below.
+    }
+    const signedIn = useAuthStore.getState().user
+    if (signedIn) notify(`Welcome back, ${signedIn.name.split(' ')[0]}`)
   }
 
   return (

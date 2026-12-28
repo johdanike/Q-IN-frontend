@@ -1,5 +1,7 @@
 import { tokenStorage } from '../auth/tokenStorage'
-import { socketClient } from '../realtime/socketClient'
+import { API_BASE_URL } from '../api/config'
+import { getOrCreateDeviceId } from '../lib/device'
+import { realtime } from '../realtime/queueWebSocket'
 import { resetAppCache } from '../cache/resetAppCache'
 import { ROUTES, redirectToLogin } from '../navigation/routes'
 
@@ -13,11 +15,11 @@ async function logoutWithTimeout(ms = 1200): Promise<void> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), ms)
   try {
-    await fetch('/api/v1/users/logout', {
+    await fetch(`${API_BASE_URL}/api/v1/users/logout`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
+        'X-Device-Id': getOrCreateDeviceId(),
       },
       signal: controller.signal,
     })
@@ -35,9 +37,10 @@ export async function terminateSession(
   if (inFlight) return inFlight
   inFlight = (async () => {
     try {
-      await logoutWithTimeout()
+      // The server has already ended the session in every other case.
+      if (reason === 'MANUAL') await logoutWithTimeout()
     } finally {
-      await socketClient.disconnect().catch(() => {})
+      await realtime.disconnect().catch(() => {})
       tokenStorage.clear()
       await resetAppCache().catch(() => {})
       try {
@@ -51,7 +54,7 @@ export async function terminateSession(
       } catch {}
       try {
         const { useUiStore } = await import('../stores/ui')
-        useUiStore.setState({ toasts: [], confirm: null } as any)
+        useUiStore.setState({ toast: null, sidebarOpen: false })
       } catch {}
       if (opts?.navigate) {
         opts.navigate(ROUTES.login, { replace: true })

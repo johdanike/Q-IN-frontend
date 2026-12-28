@@ -20,7 +20,10 @@ import {
 const TITLES: Record<string, string> = {
   '/app/dashboard': 'Overview',
   '/app/queues': 'Queues',
+  '/app/chat': 'Community chat',
+  '/app/chat/mentions': 'Mentions',
   '/app/cohorts': 'Cohorts',
+  '/app/history': 'Queue history',
   '/app/admin': 'Admin console',
   '/app/super-admin': 'Platform',
   '/app/settings': 'Settings',
@@ -39,7 +42,13 @@ export function Topbar() {
 
   const title =
     TITLES[location.pathname] ??
-    (location.pathname.startsWith('/app/queues/') ? 'Queue detail' : 'Q-In')
+    (location.pathname.startsWith('/app/queues/')
+      ? 'Queue detail'
+      : location.pathname.startsWith('/app/chat/')
+        ? 'Community chat'
+        : location.pathname.startsWith('/app/qr/')
+          ? 'Entry QR code'
+          : 'Q-In')
 
   useEffect(() => {
     if (!menuOpen) return
@@ -80,7 +89,7 @@ export function Topbar() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search queues, cohorts…"
+              placeholder="Search queues…"
               className="h-9 w-64 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-[13px] text-slate-700 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-500/10 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
               aria-label="Search"
             />

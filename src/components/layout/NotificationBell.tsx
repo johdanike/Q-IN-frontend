@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { cn, timeAgo } from '../../lib/utils'
-import { selectUnreadCount, useNotificationStore } from '../../stores/notifications'
+import { useNotificationStore, visibleNotifications } from '../../stores/notifications'
 import { Badge, EmptyState } from '../ui'
 import { IconBell, IconCheck, IconCheckCircle, IconInfo, IconShield } from '../icons'
 
@@ -18,8 +18,11 @@ const TYPE_TONE = {
 }
 
 export function NotificationBell() {
-  const items = useNotificationStore((state) => state.items)
-  const unread = useNotificationStore(selectUnreadCount)
+  const navigate = useNavigate()
+  const allItems = useNotificationStore((state) => state.items)
+  const prefs = useNotificationStore((state) => state.prefs)
+  const items = useMemo(() => visibleNotifications(allItems, prefs), [allItems, prefs])
+  const unread = items.filter((item) => !item.read).length
   const markAllRead = useNotificationStore((state) => state.markAllRead)
   const markRead = useNotificationStore((state) => state.markRead)
   const [open, setOpen] = useState(false)
@@ -59,7 +62,7 @@ export function NotificationBell() {
       </button>
 
       {open ? (
-        <div className="absolute right-0 z-50 mt-2 w-[340px] max-w-[calc(100vw-2rem)] animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
+        <div className="fixed inset-x-4 top-[4.25rem] z-50 animate-scale-in overflow-hidden sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[340px] rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
             <div className="flex items-center gap-2">
               <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -84,16 +87,22 @@ export function NotificationBell() {
               </div>
             ) : (
               <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                {items.slice(0, 8).map((item) => {
+                {items.slice(0, 30).map((item) => {
                   const Icon = TYPE_ICON[item.type]
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
-                        onClick={() => markRead(item.id)}
+                        onClick={() => {
+                          if (!item.read) markRead(item.id)
+                          if (item.link) {
+                            setOpen(false)
+                            navigate(item.link)
+                          }
+                        }}
                         className={cn(
                           'flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60',
-                          !item.read && 'bg-brand-50/40 dark:bg-brand-500/5',
+                          !item.read && 'bg-brand-50/60 dark:bg-brand-500/10',
                         )}
                       >
                         <span
@@ -114,7 +123,7 @@ export function NotificationBell() {
                           <span className="mt-0.5 block text-[12px] leading-relaxed text-slate-500 dark:text-slate-400">
                             {item.message}
                           </span>
-                          <span className="mt-1 block text-[11px] text-slate-400 dark:text-slate-500">
+                          <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">
                             {timeAgo(item.createdAt)}
                           </span>
                         </span>

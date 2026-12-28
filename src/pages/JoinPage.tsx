@@ -3,29 +3,28 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import jsQR from 'jsqr'
 import { Button, Card, Input } from '../components/ui'
 import { IconCamera, IconQueue, IconSparkles } from '../components/icons'
-import { useAuthStore } from '../stores/auth'
 import { getJoinableQueues, joinResultMessage, useQueueStore } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
 import { normalizeJoinCode } from '../lib/utils'
 import { Logo } from '../components/Logo'
 
-/** Pull a join code out of a scanned value: a code itself or a /join?code= URL. */
-function extractCode(raw: string): string {
+/** Read a scanned value or typed text: a bare code, or a /join?code=…&queueId=… link. */
+function parseJoin(raw: string): { code: string; queueId?: string } {
   const text = raw.trim()
   try {
     const url = new URL(text)
-    const fromQuery = url.searchParams.get('code')
-    if (fromQuery) return normalizeJoinCode(fromQuery)
+    const code = url.searchParams.get('code')
+    if (code) return { code: normalizeJoinCode(code), queueId: url.searchParams.get('queueId') ?? undefined }
   } catch {
     // Not a URL — treat the text itself as the code.
   }
-  return normalizeJoinCode(text)
+  return { code: normalizeJoinCode(text) }
 }
 
 export function JoinPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const user = useAuthStore((state) => state.user)
+  const joinByCode = useQueueStore((state) => state.joinByCode)
   const queues = useQueueStore((state) => state.queues)
   const hydrateTodayQueues = useQueueStore((state) => state.hydrateTodayQueues)
   const notify = useUiStore((state) => state.notify)
@@ -43,7 +42,10 @@ export function JoinPage() {
   const streamRef = useRef<MediaStream | null>(null)
   const rafRef = useRef<number | null>(null)
 
-  useEffect(() => { void hydrateTodayQueues() }, [hydrateTodayQueues])
+  useEffect(() => {
+    if (!searchParams.get('code')) void hydrateTodayQueues()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrateTodayQueues])
 
   const joinable = useMemo(() => getJoinableQueues(queues), [queues])
   const needsSelection = joinable.length > 1 && !selectedQueueId
@@ -72,18 +74,13 @@ export function JoinPage() {
   )
 
   const joinWith = useCallback(
-    async (rawCode: string, qid?: string) => {
-      const store = useQueueStore.getState()
-      const result = await store.joinByCode(
-        extractCode(rawCode),
-        user?.name ?? 'You',
-        user?.profilePictureUrl ?? user?.avatar,
-        qid || selectedQueueId || undefined,
-      )
+    async (raw: string, chosenQueueId?: string) => {
+      const scanned = parseJoin(raw)
+      const result = await joinByCode(scanned.code, scanned.queueId ?? (chosenQueueId || selectedQueueId || undefined))
       finish(result)
       return result
     },
-    [user, finish, selectedQueueId],
+    [joinByCode, finish, selectedQueueId],
   )
 
   // Auto-join when arriving from a scanned QR link (/join?code=LAB-2048).
@@ -93,6 +90,8 @@ export function JoinPage() {
     if (!urlCode || autoJoinedRef.current) return
     autoJoinedRef.current = true
     void (async () => {
+      // Load queues and any current ticket first, so the result is judged on fresh data.
+      await hydrateTodayQueues()
       const result = await joinWith(urlCode, searchParams.get('queueId') ?? undefined)
       if (result !== 'joined' && result !== 'already-in-queue') {
         setSearchParams({}, { replace: true })

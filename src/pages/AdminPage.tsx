@@ -8,15 +8,12 @@ import {
   Card,
   CardBody,
   CardHeader,
-  EmptyState,
   Input,
   Modal,
   Select,
   StatTile,
-  Toggle,
 } from '../components/ui'
 import {
-  IconActivity,
   IconArrowRight,
   IconCheckCircle,
   IconClock,
@@ -33,28 +30,32 @@ import {
   IconInfo,
   IconRotateCw,
 } from '../components/icons'
-import type { AdminRecord, Role, WebhookRecord, Queue } from '../lib/types'
-import { cn, formatDate, timeAgo } from '../lib/utils'
+import type { AdminRecord, Queue } from '../lib/types'
+import { fetchTodaySummary, type TodaySummary } from '../lib/api'
+import { averageService, cn, timeAgo } from '../lib/utils'
+import { hoursLabel } from '../lib/queueHours'
 import { useAuthStore } from '../stores/auth'
-import { useQueueStore } from '../stores/queue'
+import { totalWaiting, useQueueStore } from '../stores/queue'
 import { useUiStore } from '../stores/ui'
-import { webhooksApi, superAdminApi, queuesApi } from '../api'
+import { superAdminApi, queuesApi } from '../api'
+import { WebhooksPanel } from '../components/admin/WebhooksPanel'
+
+function adminName(admin: AdminRecord): string {
+  return [admin.firstName, admin.lastName].filter(Boolean).join(' ') || admin.username || admin.email
+}
 
 type TabId = 'queues' | 'admins' | 'webhooks'
 
 const ALL_TABS: Array<{ id: TabId; label: string; icon: React.ReactNode; superAdminOnly?: boolean }> = [
   { id: 'queues', label: 'Queues', icon: <IconQueue className="h-4 w-4" /> },
   { id: 'admins', label: 'Admins', icon: <IconShield className="h-4 w-4" />, superAdminOnly: true },
-  { id: 'webhooks', label: 'Webhooks', icon: <IconWebhook className="h-4 w-4" /> },
+  { id: 'webhooks', label: 'Webhooks', icon: <IconWebhook className="h-4 w-4" />, superAdminOnly: true },
 ]
 
 export function AdminPage() {
-  const [tab, setTab] = useState<TabId>('queues')
+  const [tab, setTab] = useState<TabId>(() => (new URLSearchParams(window.location.search).get('tab') as TabId) ?? 'queues')
   const queues = useQueueStore((state) => state.queues)
-  const hydrateFromBackend = useQueueStore((state) => state.hydrateFromBackend)
-  const cohorts = useQueueStore((state) => state.cohorts)
   const toggleQueue = useQueueStore((state) => state.toggleQueue)
-  const closeQueue = useQueueStore((state) => state.closeQueue)
   const updateQueueCapacity = useQueueStore((state) => state.updateQueueCapacity)
   const deleteQueue = useQueueStore((state) => state.deleteQueue)
   const notify = useUiStore((state) => state.notify)
@@ -66,16 +67,16 @@ export function AdminPage() {
   const [admins, setAdmins] = useState<AdminRecord[]>([])
   const [adminsLoading, setAdminsLoading] = useState(false)
   const [togglingAdminId, setTogglingAdminId] = useState<string | null>(null)
-  const [webhooks, setWebhooks] = useState<WebhookRecord[]>([])
-  const [webhooksLoading, setWebhooksLoading] = useState(true)
   const [inviteOpen, setInviteOpen] = useState(false)
-  const [invite, setInvite] = useState<{ firstName: string; lastName: string; email: string; role: Role; gender: 'MALE' | 'FEMALE'; phoneNumber: string }>({ firstName: '', lastName: '', email: '', role: 'ADMIN', gender: 'MALE', phoneNumber: '' })
+  const [invite, setInvite] = useState<{ firstName: string; lastName: string; email: string; gender: 'MALE' | 'FEMALE'; phoneNumber: string }>({ firstName: '', lastName: '', email: '', gender: 'MALE', phoneNumber: '' })
   const [inviteError, setInviteError] = useState<string | null>(null)
   const [promoteOpen, setPromoteOpen] = useState(false)
-  const [promoteAdminId, setPromoteAdminId] = useState<string | null>(null)
+  const [promoteEmail, setPromoteEmail] = useState('')
+  const [promoting, setPromoting] = useState(false)
+  const [inviting, setInviting] = useState(false)
+  const [createdAdmin, setCreatedAdmin] = useState<{ email: string; tempPin: string } | null>(null)
+  const [removingAdmin, setRemovingAdmin] = useState<AdminRecord | null>(null)
   const [promoteError, setPromoteError] = useState<string | null>(null)
-  const [webhookOpen, setWebhookOpen] = useState(false)
-  const [webhookForm, setWebhookForm] = useState({ endpoint: '', events: ['queue.opened'] })
   const [capacityOpen, setCapacityOpen] = useState(false)
   const [capacityQueue, setCapacityQueue] = useState<{ id: string; name: string; capacity: number } | null>(null)
   const [capacityValue, setCapacityValue] = useState('')
@@ -90,53 +91,10 @@ export function AdminPage() {
 
   // Reset tab if a non-super-admin somehow lands on 'admins'
   useEffect(() => {
-    if (!isSuperAdmin && tab === 'admins') {
+    if (!isSuperAdmin && tab !== 'queues') {
       setTab('queues')
     }
   }, [isSuperAdmin, tab])
-
-  useEffect(() => {
-    const hydrate = () => void hydrateFromBackend()
-    hydrate()
-    const id = window.setInterval(hydrate, 5000)
-    window.addEventListener('focus', hydrate)
-    return () => {
-      window.clearInterval(id)
-      window.removeEventListener('focus', hydrate)
-    }
-  }, [hydrateFromBackend])
-
-  useEffect(() => {
-    let cancelled = false
-    webhooksApi
-      .getAll()
-      .then((data) => {
-        if (!cancelled) {
-          setWebhooks(
-            data.map((w) => ({
-              id: w.id,
-              endpoint: w.url,
-              events: w.events,
-              active: w.active,
-              deliveries: 0,
-              failures: 0,
-              createdAt: w.createdAt,
-            })),
-          )
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          notify(error instanceof Error ? error.message : 'Failed to load webhooks', 'error')
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setWebhooksLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   useEffect(() => {
     if (!isSuperAdmin) return
@@ -181,14 +139,13 @@ export function AdminPage() {
     void loadTotpConfig()
   }, [isSuperAdmin, loadTotpConfig])
 
-  const waiting = queues.reduce(
-    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length,
-    0,
-  )
-  const served = queues.reduce(
-    (sum, queue) => sum + (queue.entries ?? []).filter((entry) => entry.status === 'SERVED').length,
-    0,
-  )
+  const waiting = totalWaiting(queues.filter((queue) => queue.isOpen))
+  const [summary, setSummary] = useState<TodaySummary | null>(null)
+  useEffect(() => {
+    fetchTodaySummary()
+      .then(setSummary)
+      .catch(() => {})
+  }, [queues])
 
   const submitInvite = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -200,83 +157,70 @@ export function AdminPage() {
       setInviteError('Please enter both first and last name.')
       return
     }
-    if (!invite.phoneNumber.trim()) {
-      setInviteError('Please enter a phone number.')
-      return
-    }
+    if (inviting) return
+    setInviting(true)
     try {
-      const userName = invite.email.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '')
-      const tempPin = Math.floor(1000 + Math.random() * 9000).toString()
+      const email = invite.email.trim().toLowerCase()
+      // The server wants 3 to 30 characters, unique; the digits avoid clashes such as info@a and info@b.
+      const digits = () => String(crypto.getRandomValues(new Uint16Array(1))[0] % 9000 + 1000)
+      const userName = `${email.split('@')[0].replace(/[^a-z0-9._-]/g, '').slice(0, 24)}${digits()}`
+      const tempPin = digits()
+      const phone = invite.phoneNumber.trim() || undefined
       await superAdminApi.createAdmin({
         firstName: invite.firstName.trim(),
         lastName: invite.lastName.trim(),
-        userName: userName || invite.email.split('@')[0].toLowerCase(),
-        email: invite.email.toLowerCase(),
+        userName,
+        email,
         tempPin,
         gender: invite.gender,
-        phoneNumber: invite.phoneNumber.trim(),
-        whatsAppNumber: invite.phoneNumber.trim(),
+        phoneNumber: phone,
+        whatsappNumber: phone,
       })
-      notify('Admin invited successfully')
       setInviteOpen(false)
-      setInvite({ firstName: '', lastName: '', email: '', role: 'ADMIN', gender: 'MALE', phoneNumber: '' })
+      setCreatedAdmin({ email, tempPin })
+      setInvite({ firstName: '', lastName: '', email: '', gender: 'MALE', phoneNumber: '' })
       setInviteError(null)
-      // Refresh admins list from backend
-      if (isSuperAdmin) {
-        setAdminsLoading(true)
-        try {
-          const data = await superAdminApi.getAdmins()
-          setAdmins(data)
-        } finally {
-          setAdminsLoading(false)
-        }
-      }
+      setAdmins(await superAdminApi.getAdmins())
     } catch (error) {
-      setInviteError(error instanceof Error ? error.message : 'Failed to send invitation.')
+      setInviteError(error instanceof Error ? error.message : 'Failed to create the admin.')
+    } finally {
+      setInviting(false)
     }
   }
 
-  const handlePromoteAdmin = async () => {
-    if (!promoteAdminId) return
-    try {
-      const admin = admins.find((a) => a.id === promoteAdminId)
-      if (!admin) return
-      await superAdminApi.promoteAdmin(admin.email)
-      setAdmins((current) =>
-        current.map((item) =>
-          item.id === promoteAdminId ? { ...item, role: 'SUPER_ADMIN' } : item,
-        ),
-      )
-      notify(`${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} promoted to super admin`, 'success')
-      setPromoteOpen(false)
-      setPromoteAdminId(null)
-      setPromoteError(null)
-    } catch (error) {
-      setPromoteError(error instanceof Error ? error.message : 'Failed to promote admin.')
-    }
-  }
-
-  const submitWebhook = (event: React.FormEvent) => {
+  const submitPromote = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!/^https?:\/\/.+/.test(webhookForm.endpoint)) {
-      notify('Enter a valid https endpoint.', 'error')
+    const email = promoteEmail.trim().toLowerCase()
+    if (!email) {
+      setPromoteError('Enter the email address of the member.')
       return
     }
-    setWebhooks((current) => [
-      {
-        id: `wh_${Date.now()}`,
-        endpoint: webhookForm.endpoint,
-        events: webhookForm.events,
-        active: true,
-        deliveries: 0,
-        failures: 0,
-        createdAt: new Date().toISOString(),
-      },
-      ...current,
-    ])
-    notify('Webhook added')
-    setWebhookOpen(false)
-    setWebhookForm({ endpoint: '', events: ['queue.opened'] })
+    setPromoting(true)
+    setPromoteError(null)
+    try {
+      await superAdminApi.promoteToAdmin(email)
+      notify(`${email} is now an admin`)
+      setPromoteOpen(false)
+      setPromoteEmail('')
+      setAdmins(await superAdminApi.getAdmins())
+    } catch (error) {
+      setPromoteError(error instanceof Error ? error.message : 'Failed to promote member.')
+    } finally {
+      setPromoting(false)
+    }
+  }
+
+  const confirmRemoveAdmin = async () => {
+    const admin = removingAdmin
+    if (!admin) return
+    setRemovingAdmin(null)
+    try {
+      await superAdminApi.deleteAdmin(admin.id)
+      setAdmins((current) => current.filter((item) => item.id !== admin.id))
+      notify(`${adminName(admin)} removed`, 'info')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Failed to delete admin', 'error')
+    }
   }
 
   const openCapacityModal = (queue: { id: string; name: string; capacity: number }) => {
@@ -292,8 +236,9 @@ export function AdminPage() {
     try {
       await updateQueueCapacity(capacityQueue.id, newCapacity)
       notify(`Capacity updated to ${newCapacity}`)
-    } catch {
-      notify('Failed to update capacity', 'error')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Failed to update capacity', 'error')
+      return
     }
     setCapacityOpen(false)
     setCapacityQueue(null)
@@ -310,8 +255,8 @@ export function AdminPage() {
     try {
       await deleteQueue(deleteQueueId)
       notify('Queue deleted')
-    } catch {
-      notify('Failed to delete queue', 'error')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Failed to delete queue', 'error')
     }
     
     setDeleteOpen(false)
@@ -340,16 +285,9 @@ export function AdminPage() {
   }
 
   const handleQueueToggle = async (queue: Queue) => {
-    try {
-      if (queue.isOpen) {
-        await closeQueue(queue.id)
-      } else {
-        await toggleQueue(queue.id)
-      }
-      notify(`${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`, 'success')
-    } catch {
-      notify(`Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}`, 'error')
-    }
+    const ok = await toggleQueue(queue.id)
+    if (ok) notify(`${queue.name} ${queue.isOpen ? 'closed' : 'opened'}`)
+    else notify(`Could not ${queue.isOpen ? 'close' : 'open'} ${queue.name}. See notifications for details.`, 'error')
   }
 
   const handleToggleAdminStatus = async (admin: AdminRecord) => {
@@ -367,11 +305,11 @@ export function AdminPage() {
         current.map((item) => (item.id === admin.id ? { ...item, status: nextStatus, active: nextStatus === 'ACTIVE' } : item)),
       )
       notify(
-        nextStatus === 'ACTIVE' ? `${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} enabled` : `${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} disabled`,
+        nextStatus === 'ACTIVE' ? `${adminName(admin)} enabled` : `${adminName(admin)} disabled`,
         'info',
       )
-    } catch {
-      notify('Failed to update admin status', 'error')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Failed to update admin status', 'error')
     } finally {
       setTogglingAdminId(null)
     }
@@ -382,11 +320,11 @@ export function AdminPage() {
       <PageHeader
         eyebrow="Manage"
         title="Admin console"
-        description="Keep queues healthy, manage admins and wire up event delivery."
+        description={isSuperAdmin ? 'Run queues, manage admins and wire up webhooks.' : 'Open, close and adjust queues.'}
         actions={
           isSuperAdmin ? (
             <Badge tone="violet" dot>
-              {Array.isArray(admins) ? admins.filter((admin) => admin.active === true).length : 0} active admins
+              Active admins: {admins.filter((admin) => admin.active === true).length}
             </Badge>
           ) : null
         }
@@ -421,14 +359,14 @@ export function AdminPage() {
               tone="success"
               hint={`${queues.length} total queues`}
             />
-            <StatTile label="People waiting" value={waiting} icon={IconUsers} tone="brand" hint="across all cohorts" />
-            <StatTile label="Served today" value={served} icon={IconCheckCircle} tone="violet" hint="completed entries" />
+            <StatTile label="People waiting" value={waiting} icon={IconUsers} tone="brand" hint="in open queues" />
+            <StatTile label="Served today" value={summary?.served ?? '…'} icon={IconCheckCircle} tone="violet" hint={`${summary?.skipped ?? '…'} skipped`} />
             <StatTile
-              label="Avg service"
-              value={`${Math.round(queues.reduce((sum, queue) => sum + (queue.avgServiceMinutes ?? 0), 0) / Math.max(1, queues.length))}m`}
+              label="Service time"
+              value={averageService(queues.filter((queue) => queue.isOpen))}
               icon={IconClock}
               tone="warning"
-              hint="per person"
+              hint="per person, open queues"
             />
           </div>
 
@@ -449,16 +387,15 @@ export function AdminPage() {
                 <thead>
                   <tr className="border-y border-slate-100 bg-slate-50/80 text-[10.5px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                     <th className="px-5 py-2.5 font-semibold">Queue</th>
-                    <th className="px-3 py-2.5 font-semibold">Cohort</th>
                     <th className="px-3 py-2.5 font-semibold">Waiting</th>
-                    <th className="px-3 py-2.5 font-semibold">Avg</th>
+                    <th className="px-3 py-2.5 font-semibold">Per person</th>
                     <th className="px-3 py-2.5 font-semibold">Status</th>
                     <th className="px-5 py-2.5 text-right font-semibold">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {queues.map((queue) => {
-                    const count = (queue.entries ?? []).filter((entry) => entry.status === 'WAITING').length
+                    const count = queue.currentOccupants ?? 0
                     return (
                       <tr key={queue.id} className="text-[13px] hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                         <td className="px-5 py-3">
@@ -468,13 +405,11 @@ export function AdminPage() {
                           >
                             {queue.name}
                           </Link>
-                          <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             {queue.capacity ?? 0} capacity{queue.queueDate ? ` · ${queue.queueDate}` : ''}
                             {queue.recurring ? ' · Recurring daily' : ''}
+                            {hoursLabel(queue) ? ` · ${hoursLabel(queue)}` : ''}
                           </p>
-                        </td>
-                        <td className="px-3 py-3 text-slate-500 dark:text-slate-400">
-                          {cohorts.find((cohort) => cohort.id === queue.cohortId)?.name ?? '—'}
                         </td>
                         <td className="px-3 py-3 font-medium text-slate-700 dark:text-slate-300">{count}</td>
                         <td className="px-3 py-3 text-slate-500 dark:text-slate-400">{(queue.avgServiceMinutes ?? 0)}m</td>
@@ -581,9 +516,14 @@ export function AdminPage() {
             title="Admin management"
             description="View all admins and quickly enable, disable, or reset their access."
             action={
-              <Button size="sm" leftIcon={<IconPlus className="h-3.5 w-3.5" />} onClick={() => setInviteOpen(true)}>
-                Invite admin
+              <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => setPromoteOpen(true)}>
+                Promote member
               </Button>
+              <Button size="sm" leftIcon={<IconPlus className="h-3.5 w-3.5" />} onClick={() => setInviteOpen(true)}>
+                New admin
+              </Button>
+              </div>
             }
           />
           <div className="mt-4 overflow-x-auto">
@@ -594,7 +534,7 @@ export function AdminPage() {
                   <th className="px-3 py-2.5 font-semibold">Role</th>
                   <th className="px-3 py-2.5 font-semibold">Access</th>
                   <th className="px-3 py-2.5 font-semibold">Device</th>
-                  <th className="px-3 py-2.5 font-semibold">Last active</th>
+                  <th className="px-3 py-2.5 font-semibold">Last sign-in</th>
                   <th className="px-5 py-2.5 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
@@ -648,8 +588,8 @@ export function AdminPage() {
                               isSelf
                                 ? 'Cannot disable your own account'
                                 : isActive
-                                  ? `Click to disable ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`
-                                  : `Click to enable ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`
+                                  ? `Click to disable ${adminName(admin)}`
+                                  : `Click to enable ${adminName(admin)}`
                             }
                             className={cn(
                               'inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors',
@@ -674,7 +614,7 @@ export function AdminPage() {
                               <Badge tone="success" className="w-fit text-[10px]">
                                 {admin.deviceName ?? 'Bound'}
                               </Badge>
-                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400">
                                 {admin.deviceBoundAt ? timeAgo(admin.deviceBoundAt) : 'Unknown'}
                               </span>
                             </div>
@@ -685,7 +625,7 @@ export function AdminPage() {
                           )}
                         </td>
                         <td className="px-3 py-3 text-slate-500 dark:text-slate-400">
-                          {admin.lastActive ? timeAgo(admin.lastActive) : '—'}
+                          {admin.lastLoginAt ? timeAgo(admin.lastLoginAt) : 'Not recorded yet'}
                         </td>
                         <td className="px-5 py-3">
                           <div className="flex items-center justify-end gap-1">
@@ -694,7 +634,7 @@ export function AdminPage() {
                                 size="icon"
                                 variant="ghost"
                                 className="h-8 w-8 text-amber-500 hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-500/10"
-                                aria-label={`Reset device for ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`}
+                                aria-label={`Reset device for ${adminName(admin)}`}
                                 onClick={async () => {
                                   try {
                                     await superAdminApi.resetDevice(admin.id)
@@ -705,7 +645,7 @@ export function AdminPage() {
                                           : item,
                                       ),
                                     )
-                                    notify(`Device binding reset for ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`, 'success')
+                                    notify(`Device binding reset for ${adminName(admin)}`, 'success')
                                   } catch {
                                     notify('Failed to reset device', 'error')
                                   }
@@ -714,38 +654,15 @@ export function AdminPage() {
                                 <IconRotateCw className="h-4 w-4" />
                               </Button>
                             ) : null}
-                            {!isSelf ? (
+                            {!isSelf && admin.role !== 'SUPER_ADMIN' ? (
                               <Button
                                 size="icon"
                                 variant="ghost"
                                 className="h-8 w-8 text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
-                                aria-label={`Remove ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"}`}
-                                onClick={async () => {
-                                  try {
-                                    await superAdminApi.deleteAdmin(admin.id)
-                                    setAdmins((current) => current.filter((item) => item.id !== admin.id))
-                                    notify(`${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} removed`, 'info')
-                                  } catch {
-                                    notify('Failed to delete admin', 'error')
-                                  }
-                                }}
+                                aria-label={`Remove ${adminName(admin)}`}
+                                onClick={() => setRemovingAdmin(admin)}
                               >
                                 <IconTrash className="h-4 w-4" />
-                              </Button>
-                            ) : null}
-                            {isSuperAdmin && !isSelf && admin.role !== 'SUPER_ADMIN' ? (
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-8 w-8 text-violet-500 hover:bg-violet-50 hover:text-violet-600 dark:hover:bg-violet-500/10"
-                                disabled={togglingAdminId !== null}
-                                aria-label={`Promote ${[admin.firstName, admin.lastName].filter(Boolean).join(" ") || admin.username || admin.userName || admin.email || "Unknown"} to super admin`}
-                                onClick={() => {
-                                  setPromoteAdminId(admin.id)
-                                  setPromoteOpen(true)
-                                }}
-                              >
-                                <IconShield className="h-4 w-4" />
                               </Button>
                             ) : null}
                           </div>
@@ -760,143 +677,21 @@ export function AdminPage() {
         </Card>
       ) : null}
 
-      {tab === 'webhooks' ? (
-        <div className="space-y-4">
-          <Card>
-            <CardHeader
-              title="Webhooks"
-              description="Send queue events to your own systems."
-              action={
-                <Button size="sm" leftIcon={<IconPlus className="h-3.5 w-3.5" />} onClick={() => setWebhookOpen(true)}>
-                  Add webhook
-                </Button>
-              }
-            />
-          </Card>
-
-          {webhooksLoading ? (
-            <Card>
-              <div className="flex items-center justify-center py-12">
-                <div className="h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />
-                <span className="ml-3 text-slate-500 dark:text-slate-400">Loading webhooks...</span>
-              </div>
-            </Card>
-          ) : webhooks.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={<IconWebhook className="h-5 w-5" />}
-                title="No webhooks yet"
-                description="Add an endpoint to start receiving queue events."
-              />
-            </Card>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {webhooks.map((webhook) => (
-                <Card key={webhook.id} className="p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-[12.5px] font-medium text-slate-900 dark:text-white">
-                        {webhook.endpoint}
-                      </p>
-                      <p className="mt-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                        Added {formatDate(webhook.createdAt)}
-                      </p>
-                    </div>
-                    <Toggle
-                      checked={webhook.active}
-                      label="Toggle webhook"
-                      onChange={(next) => {
-                        setWebhooks((current) =>
-                          current.map((item) => (item.id === webhook.id ? { ...item, active: next } : item)),
-                        )
-                        notify(next ? 'Webhook enabled' : 'Webhook disabled', 'info')
-                      }}
-                    />
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {webhook.events.map((event) => (
-                      <span
-                        key={event}
-                        className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                      >
-                        {event}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-                    <div>
-                      <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Deliveries</p>
-                      <p className="mt-0.5 text-[13px] font-semibold text-slate-800 dark:text-slate-200">
-                        {webhook.deliveries.toLocaleString()}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Failures</p>
-                      <p
-                        className={cn(
-                          'mt-0.5 text-[13px] font-semibold',
-                          webhook.failures > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400',
-                        )}
-                      >
-                        {webhook.failures}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between">
-                    <Badge tone={webhook.active ? 'success' : 'neutral'} dot>
-                      {webhook.active ? 'Active' : 'Paused'}
-                    </Badge>
-                    <div className="flex gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        leftIcon={<IconActivity className="h-3.5 w-3.5" />}
-                        onClick={() => {
-                          setWebhooks((current) =>
-                            current.map((item) =>
-                              item.id === webhook.id ? { ...item, deliveries: item.deliveries + 1 } : item,
-                            ),
-                          )
-                          notify('Test event delivered')
-                        }}
-                      >
-                        Send test
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10"
-                        aria-label="Delete webhook"
-                        onClick={() => {
-                          setWebhooks((current) => current.filter((item) => item.id !== webhook.id))
-                          notify('Webhook removed', 'info')
-                        }}
-                      >
-                        <IconTrash className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : null}
+      {tab === 'webhooks' && isSuperAdmin ? <WebhooksPanel /> : null}
 
       <Modal
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        title="Invite an admin"
-        description="They will get an email with a secure sign-up link."
+        title="New admin"
+        description="We create the account and show you a temporary PIN to pass on."
         footer={
           <>
             <Button variant="ghost" onClick={() => setInviteOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={submitInvite}>Send invite</Button>
+            <Button onClick={submitInvite} loading={inviting}>
+              Create admin
+            </Button>
           </>
         }
       >
@@ -929,24 +724,14 @@ export function AdminPage() {
             required
           />
           <Input
-            label="Phone number"
+            label="Phone number (optional)"
             name="invite-phone"
             type="tel"
             placeholder="+234..."
             value={invite.phoneNumber}
             onChange={(event) => setInvite({ ...invite, phoneNumber: event.target.value })}
-            required
           />
           <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Role"
-              name="invite-role"
-              value={invite.role}
-              onChange={(event) => setInvite({ ...invite, role: event.target.value as Role })}
-            >
-              <option value="ADMIN">Admin</option>
-              {isSuperAdmin ? <option value="SUPER_ADMIN">Super admin</option> : null}
-            </Select>
             <Select
               label="Gender"
               name="invite-gender"
@@ -964,88 +749,78 @@ export function AdminPage() {
       </Modal>
 
       <Modal
+        open={createdAdmin !== null}
+        onClose={() => setCreatedAdmin(null)}
+        title="Admin created"
+        description="Pass these sign-in details on privately. The PIN is only shown now."
+        footer={<Button onClick={() => setCreatedAdmin(null)}>Done</Button>}
+      >
+        <dl className="space-y-2 text-[13.5px]">
+          <div className="flex justify-between gap-3">
+            <dt className="text-slate-500 dark:text-slate-400">Email</dt>
+            <dd className="font-medium text-slate-900 dark:text-white">{createdAdmin?.email}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-slate-500 dark:text-slate-400">Temporary PIN</dt>
+            <dd className="font-mono text-lg font-bold tracking-widest text-slate-900 dark:text-white">
+              {createdAdmin?.tempPin}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-[12.5px] text-slate-500 dark:text-slate-400">
+          They sign in at /admin/login and can change the PIN in Settings.
+        </p>
+      </Modal>
+
+      <Modal
         open={promoteOpen}
         onClose={() => setPromoteOpen(false)}
-        title="Promote to super admin"
-        description="This will grant full super admin privileges across all queues and admin settings."
+        title="Make a member an admin"
+        description="They keep their account and cohort, and can manage queues and cohorts."
         footer={
           <>
             <Button variant="ghost" onClick={() => setPromoteOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handlePromoteAdmin} loading={togglingAdminId !== null}>
-              Promote
+            <Button onClick={submitPromote} loading={promoting}>
+              Make admin
             </Button>
           </>
         }
       >
-        <p className="text-slate-600 dark:text-slate-400">
-          Promote this admin to super admin? They will be able to manage all admins, queues, and webhooks.
-        </p>
-        {promoteError ? (
-          <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{promoteError}</p>
-        ) : null}
+        <form onSubmit={submitPromote}>
+          <Input
+            label="Member's email address"
+            name="promote-email"
+            type="email"
+            value={promoteEmail}
+            onChange={(event) => setPromoteEmail(event.target.value)}
+          />
+          {promoteError ? (
+            <p className="mt-3 text-[13px] font-medium text-rose-600 dark:text-rose-400">{promoteError}</p>
+          ) : null}
+        </form>
       </Modal>
 
       <Modal
-        open={webhookOpen}
-        onClose={() => setWebhookOpen(false)}
-        title="Add a webhook"
-        description="We will POST a JSON payload to this endpoint."
+        open={removingAdmin !== null}
+        onClose={() => setRemovingAdmin(null)}
+        title="Remove admin"
+        description="Their account is deleted. This cannot be undone."
         footer={
           <>
-            <Button variant="ghost" onClick={() => setWebhookOpen(false)}>
+            <Button variant="ghost" onClick={() => setRemovingAdmin(null)}>
               Cancel
             </Button>
-            <Button onClick={submitWebhook}>Add webhook</Button>
+            <Button variant="danger" onClick={() => void confirmRemoveAdmin()}>
+              Remove admin
+            </Button>
           </>
         }
       >
-        <form onSubmit={submitWebhook} className="space-y-4">
-          <Input
-            label="Endpoint URL"
-            name="webhook-endpoint"
-            placeholder="https://example.com/hooks/qin"
-            value={webhookForm.endpoint}
-            onChange={(event) => setWebhookForm({ ...webhookForm, endpoint: event.target.value })}
-          />
-          <div>
-            <p className="mb-1.5 text-[13px] font-medium text-slate-700 dark:text-slate-300">Events</p>
-            <div className="grid grid-cols-2 gap-2">
-              {['queue.opened', 'queue.closed', 'entry.joined', 'entry.called', 'entry.served', 'entry.skipped'].map(
-                (event) => {
-                  const checked = webhookForm.events.includes(event)
-                  return (
-                    <label
-                      key={event}
-                      className={cn(
-                        'flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 font-mono text-[11px] transition-colors',
-                        checked
-                          ? 'border-brand-300 bg-brand-50 text-brand-700 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300'
-                          : 'border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400',
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(event_) =>
-                          setWebhookForm((current) => ({
-                            ...current,
-                            events: event_.target.checked
-                              ? [...current.events, event]
-                              : current.events.filter((item) => item !== event),
-                          }))
-                        }
-                        className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600"
-                      />
-                      {event}
-                    </label>
-                  )
-                },
-              )}
-            </div>
-          </div>
-        </form>
+        <p className="text-[13.5px] text-slate-600 dark:text-slate-300">
+          Remove {removingAdmin ? adminName(removingAdmin) : 'this admin'} ({removingAdmin?.email})?
+        </p>
       </Modal>
 
       <Modal
@@ -1118,7 +893,7 @@ export function AdminPage() {
         }
       >
         <p className="text-slate-600 dark:text-slate-400">
-          Are you sure you want to delete this queue? This will remove all entries and cannot be undone.
+          Are you sure you want to delete this queue? Everyone in line loses their place. This cannot be undone.
         </p>
       </Modal>
     </div>

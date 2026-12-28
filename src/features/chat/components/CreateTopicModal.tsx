@@ -1,110 +1,110 @@
 import { useState } from 'react'
-import { useCreateTopic } from '../api'
 import { z } from 'zod'
+import { Button, Input, Modal, Select, Textarea } from '../../../components/ui'
+import { useQueueStore } from '../../../stores/queue'
+import { useCreateTopic } from '../api'
+import type { TopicContextType } from '../types'
 
 const topicSchema = z.object({
-  title: z.string().min(5, 'Title must be at least 5 characters').max(120, 'Title must be at most 120 characters'),
-  description: z.string().max(500, 'Description must be at most 500 characters').optional(),
-});
+  title: z.string().trim().min(5, 'Title must be at least 5 characters').max(120, 'Title must be at most 120 characters'),
+  description: z.string().trim().max(500, 'Description must be at most 500 characters'),
+})
 
-interface CreateTopicModalProps {
-  open: boolean;
-  onClose: () => void;
-  onTopicCreated: (topicId: string) => void;
-}
+export function CreateTopicModal({
+  onClose,
+  onTopicCreated,
+}: {
+  onClose: () => void
+  onTopicCreated: (topicId: string) => void
+}) {
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [contextType, setContextType] = useState<TopicContextType>('GENERAL')
+  const [queueId, setQueueId] = useState('')
+  const queues = useQueueStore((state) => state.queues)
+  const [error, setError] = useState<string | null>(null)
+  const createTopic = useCreateTopic()
 
-export function CreateTopicModal({ open, onClose, onTopicCreated }: CreateTopicModalProps) {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const createTopic = useCreateTopic();
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const result = topicSchema.safeParse({ title, description });
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (createTopic.isPending) return
+    const result = topicSchema.safeParse({ title, description })
     if (!result.success) {
-      setError(result.error.issues[0]?.message ?? 'Validation failed');
-      return;
+      setError(result.error.issues[0]?.message ?? 'Check the title and description.')
+      return
     }
-    setSubmitting(true);
-    try {
-      const topic = await createTopic.mutateAsync({
+    setError(null)
+    createTopic.mutate(
+      {
         title: result.data.title,
-        description: result.data.description,
-      });
-      onTopicCreated(topic.id);
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create topic');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  if (!open) return null;
+        description: result.data.description || undefined,
+        contextType,
+        contextId: contextType === 'QUEUE' && queueId ? queueId : undefined,
+      },
+      { onSuccess: (topic) => onTopicCreated(topic.id), onError: (err) => setError(err.message) },
+    )
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md dark:bg-slate-900">
-        <div className="p-5">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-white mb-3">
-            Create Topic
-          </h2>
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Title
-              </label>
-              <input
-                type="text"
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-brand-500 focus:border-transparent dark:border-slate-700 dark:bg-slate-800 dark:text-white transition-colors"
-                placeholder="e.g. Product Design Discussion"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                maxLength={120}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Description (optional)
-              </label>
-              <textarea
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-brand-500 focus:border-transparent dark:border-slate-700 dark:bg-slate-800 dark:text-white transition-colors"
-                rows={3}
-                placeholder="What is this topic about?"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                maxLength={500}
-              />
-            </div>
-            {error && (
-              <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
-            )}
-          </form>
-        </div>
-        <div className="bg-slate-50 p-4 border-t border-slate-200 dark:bg-slate-800/50 dark:border-slate-700 flex justify-end gap-2">
-          <button
-            onClick={onClose}
-            disabled={submitting || createTopic.isPending}
-            className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 rounded-lg transition-colors"
-          >
+    <Modal
+      open
+      onClose={onClose}
+      title="Start a topic"
+      description="Everyone signed in to Q-In can read and reply."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            onClick={(e) => {
-              e.preventDefault();
-              const form = e.currentTarget.closest('form');
-              if (form) form.dispatchEvent(new Event('submit'));
-            }}
-            disabled={submitting || createTopic.isPending || !title.trim()}
-            className="px-4 py-2 text-sm font-medium bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50 rounded-lg transition-colors"
+          </Button>
+          <Button onClick={submit} loading={createTopic.isPending}>
+            Create topic
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Input
+          label="Title"
+          name="topic-title"
+          maxLength={120}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          required
+        />
+        <Textarea
+          label="Description (optional)"
+          name="topic-description"
+          maxLength={500}
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
+        <Select
+          label="About"
+          name="topic-context"
+          value={contextType}
+          onChange={(event) => setContextType(event.target.value as TopicContextType)}
+        >
+          <option value="GENERAL">Anything</option>
+          <option value="QUEUE">A queue</option>
+          <option value="SPACE">The space</option>
+        </Select>
+        {contextType === 'QUEUE' && queues.length ? (
+          <Select
+            label="Which queue (optional)"
+            name="topic-queue"
+            value={queueId}
+            onChange={(event) => setQueueId(event.target.value)}
           >
-            {submitting || createTopic.isPending ? 'Creating...' : 'Create Topic'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+            <option value="">Queues in general</option>
+            {queues.map((queue) => (
+              <option key={queue.id} value={queue.id}>
+                {queue.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+        {error ? <p className="text-[13px] font-medium text-rose-600 dark:text-rose-400">{error}</p> : null}
+      </form>
+    </Modal>
+  )
 }
